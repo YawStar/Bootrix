@@ -9,6 +9,7 @@ class WrittenFile(val path: String, val lba: Long, val size: Long, val crc: Long
         var pos = 0L
         while (pos < size) {
             progress.checkCancel()
+            if (progress.skipVerify()) return
             val n = minOf(size - pos, buf.size.toLong()).toInt()
             dev.read(lba + pos / dev.blockSize, buf, 0, (n + dev.blockSize - 1) / dev.blockSize)
             sum.update(buf, 0, n)

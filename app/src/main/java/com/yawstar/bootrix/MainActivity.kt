@@ -3,6 +3,7 @@ package com.yawstar.bootrix
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.ClipData
@@ -64,6 +65,7 @@ private val CARD = Color.parseColor("#1F2640")
 
 private const val ACTION_PERMISSION = "com.yawstar.bootrix.USB_PERMISSION"
 private const val PICK_ISO = 1
+private const val VERIFYING = "Verifying" // stage name used by the core engine
 private const val ACTION_INFO_PERMISSION = "com.yawstar.bootrix.USB_INFO_PERMISSION"
 
 private class PartitionRow(val view: View, val title: TextView, val size: EditText, val type: Spinner, val label: EditText)
@@ -107,6 +109,9 @@ class MainActivity : Activity() {
     private lateinit var workAmount: TextView
     private lateinit var workSpeed: TextView
     private lateinit var workLog: TextView
+    private lateinit var workButton: Button
+    private var isoName = ""
+    private var sheet: Dialog? = null
     private lateinit var status: TextView
     private lateinit var logView: TextView
 
@@ -171,6 +176,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(receiver)
+        sheet?.dismiss()
         super.onDestroy()
     }
 
@@ -390,11 +396,13 @@ class MainActivity : Activity() {
         val warning = line(13f, Color.parseColor("#FCA5A5")).apply { text = getString(R.string.keep_still) }
         panel.addView(warning, space(12))
 
-        val cancel = button(R.string.cancel, NAVY) { cancelJob() }.apply {
+        workButton = button(R.string.cancel, NAVY) {
+            if (FlashState.stage == VERIFYING) skipVerification() else cancelJob()
+        }.apply {
             background = pressable(rounded(NAVY, 24).apply { setStroke(dp(1), SILVER) })
             setPadding(dp(32), 0, dp(32), 0)
         }
-        panel.addView(cancel, LinearLayout.LayoutParams(-2, dp(48)).apply {
+        panel.addView(workButton, LinearLayout.LayoutParams(-2, dp(48)).apply {
             topMargin = dp(20)
             gravity = Gravity.CENTER_HORIZONTAL
         })
@@ -429,15 +437,27 @@ class MainActivity : Activity() {
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         workDrive.text = card
+        val stage = FlashState.stage.ifEmpty { "…" }
+        val flashing = FlashState.task == Task.FLASH
         workTitle.text = getString(when (FlashState.task) {
-            Task.FLASH -> R.string.work_flash
+            Task.FLASH -> when (stage) {
+                "Checking drive" -> R.string.title_check
+                "Writing", "Copying" -> R.string.title_write
+                VERIFYING -> R.string.title_verify
+                "Finishing" -> R.string.title_finish
+                else -> R.string.work_flash
+            }
             Task.FORMAT -> R.string.work_format
             Task.CLEAN -> R.string.work_clean
             Task.SCAN -> R.string.work_scan
             Task.CAPACITY -> R.string.work_capacity
         })
-        val stage = FlashState.stage.ifEmpty { "…" }
-        workStep.text = getString(R.string.step_name, stage)
+        val number = when (stage) { "Checking drive" -> 1; "Writing", "Copying", "Finishing" -> 2; VERIFYING -> 3; else -> 0 }
+        workStep.text = if (flashing && number > 0)
+            getString(R.string.step_of, number, if (verify.isChecked) 3 else 2, stage)
+        else getString(R.string.step_name, stage)
+        workButton.text = getString(if (stage == VERIFYING) R.string.skip_verify else R.string.cancel)
+        workButton.isEnabled = !(stage == VERIFYING && FlashState.skipVerify)
         val total = FlashState.total
         val done = FlashState.done
         workBar.setFraction(if (total > 0) done.toFloat() / total else FlashState.percent / 100f)
@@ -551,6 +571,12 @@ class MainActivity : Activity() {
         status.text = if (FlashState.running) "" else FlashState.stage
         logView.text = FlashState.logText().lines().takeLast(40).joinToString("\n")
         start.text = getString(if (FlashState.running) R.string.cancel else R.string.start)
+        val result = FlashState.result
+        if (result != null && !FlashState.running) {
+            FlashState.result = null
+            sheet?.dismiss()
+            sheet = ReadySheet.show(this, result) { eject() }
+        }
         val failure = FlashState.failure
         if (failure != null && !FlashState.running) {
             FlashState.failure = null
@@ -709,6 +735,7 @@ class MainActivity : Activity() {
             return
         }
         isoUri = uri
+        isoName = name
         isoInfo = null
         applyState()
         isoText.text = getString(R.string.checking, name)
@@ -766,8 +793,16 @@ class MainActivity : Activity() {
             PartitionSpec((gb * 1e9).toLong(), FileSystemType.values()[it.type.selectedItemPosition],
                 it.label.text.toString())
         }
-        FlashState.pending = FlashJob(device, task, iso, options, partitions, fullCheck.isChecked)
+        FlashState.pending = FlashJob(device, task, iso, options, partitions, fullCheck.isChecked, isoName)
         startForegroundService(Intent(this, FlashService::class.java))
+    }
+
+    private fun skipVerification() {
+        AlertDialog.Builder(this)
+            .setMessage(R.string.skip_message)
+            .setNegativeButton(R.string.keep_going, null)
+            .setPositiveButton(R.string.skip_verify) { _, _ -> FlashState.skipVerify = true; renderWork() }
+            .show()
     }
 
     private fun cancelJob() {

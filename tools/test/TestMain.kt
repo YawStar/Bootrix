@@ -17,6 +17,9 @@ class FileSrc(path: String) : RandomSource {
     override val size = f.length()
     override fun read(pos: Long, buf: ByteArray, off: Int, len: Int) { f.seek(pos); f.readFully(buf, off, len) }
 }
+object Skip : Progress by Quiet {
+    override fun skipVerify() = true
+}
 object Quiet : Progress {
     override fun update(stage: String, done: Long, total: Long) {}
     override fun log(message: String) { if (!message.contains('/')) println("  log: $message") }
@@ -61,7 +64,7 @@ fun main(a: Array<String>) {
             FlashOptions(scheme = PartitionScheme.valueOf(a[3]), bypassWin11 = true), Quiet)
         "fault" -> {
             val got = try {
-                Flasher.flash(FileSrc(a[1]), Faulty(FileDev(a[2]), a[3]), FlashOptions(), Quiet); "NONE"
+                Flasher.flash(FileSrc(a[1]), Faulty(FileDev(a[2]), a[3]), FlashOptions(), if (a.size > 5) Skip else Quiet); "NONE"
             } catch (e: BootrixException) { e.kind.name }
             println("fault ${a[3]} -> $got")
             if (got != a[4]) kotlin.system.exitProcess(1)

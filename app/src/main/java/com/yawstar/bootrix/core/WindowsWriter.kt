@@ -108,12 +108,13 @@ object WindowsWriter {
         val buf = ByteArray(1 shl 20)
         val bytes = written.sumOf { it.size }
         var checked = 0L
-        written.forEach { file ->
+        for (file in written) {
+            if (progress.skipVerify()) break
             file.verify(dev, buf, progress) { n ->
                 checked += n
                 progress.update("Verifying", checked, bytes)
             }
         }
-        progress.log("Verification passed (${written.size} files)")
+        progress.log(if (progress.skipVerify()) "Verification skipped" else "Verification passed (${written.size} files)")
     }
 }

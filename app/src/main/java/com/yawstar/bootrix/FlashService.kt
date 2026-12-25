@@ -26,6 +26,7 @@ import com.yawstar.bootrix.core.BootrixException
 import com.yawstar.bootrix.core.CancelledException
 import com.yawstar.bootrix.core.DiskTools
 import com.yawstar.bootrix.core.Flasher
+import com.yawstar.bootrix.core.PartitionScheme
 import com.yawstar.bootrix.core.Progress
 import com.yawstar.bootrix.core.RandomSource
 import com.yawstar.bootrix.usb.UsbBlockDevice
@@ -100,6 +101,9 @@ class FlashService : Service(), Progress {
             try {
                 synchronized(FlashState.usbLock) { run(job) }
                 FlashState.percent = 100
+                if (job.task == Task.FLASH) FlashState.result = FlashResult(
+                    job.isoName, FlashState.skipVerify, job.options.scheme == PartitionScheme.GPT
+                )
             } catch (e: CancelledException) {
                 result = getString(R.string.cancelled)
             } catch (e: Throwable) {
@@ -208,6 +212,7 @@ class FlashService : Service(), Progress {
 
     override fun log(message: String) = FlashState.log(message)
     override fun isCancelled() = FlashState.cancel
+    override fun skipVerify() = FlashState.skipVerify
 
     private fun manager() = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
 

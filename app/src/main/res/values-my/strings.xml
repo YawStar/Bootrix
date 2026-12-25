@@ -86,4 +86,21 @@
     <string name="step_name">အဆင့်: %1$s</string>
     <string name="time_left">%1$s ကျန်</string>
     <string name="keep_still">ပြီးသည်အထိ USB ကို မဖြုတ်၊ မလှုပ်ပါနှင့်။</string>
+    <string name="title_check">USB စစ်နေသည်…</string>
+    <string name="title_write">USB သို့ ရေးနေသည်…</string>
+    <string name="title_verify">Data ပြန်စစ်နေသည်…</string>
+    <string name="title_finish">အပြီးသတ်နေသည်…</string>
+    <string name="step_of">အဆင့် %1$d / %2$d: %3$s</string>
+    <string name="skip_verify">ပြန်စစ်ခြင်း ကျော်မည်</string>
+    <string name="skip_message">Data ရေးပြီးပါပြီ။ ပြန်စစ်ခြင်းကို ကျော်မလား။</string>
+    <string name="ready_title">USB အသင့်ဖြစ်ပါပြီ</string>
+    <string name="ready_written">“%1$s” ကို USB ထဲ ရေးပြီးပါပြီ။</string>
+    <string name="ready_unverified">ပြန်စစ်ခြင်းကို ကျော်ထားပါသည်။</string>
+    <string name="next_eject">ဒီနေရာမှ Eject လုပ်ပြီး USB ဖြုတ်ပါ။</string>
+    <string name="next_plug">PC ပိတ်ထားစဉ် USB တပ်ပါ။</string>
+    <string name="next_key">PC ဖွင့်ပြီး boot menu key ကို ချက်ချင်း နှိပ်ပါ။</string>
+    <string name="next_choose">ပေါ်လာသော boot menu မှ USB ကို ရွေးပါ။</string>
+    <string name="next_choose_uefi">Boot menu မှ USB ၏ “UEFI” စာကြောင်းကို ရွေးပါ။</string>
+    <string name="choose_brand">PC အမှတ်တံဆိပ် ရွေးပါ ▾</string>
+    <string name="done_button">ပြီးပြီ</string>
 </resources>

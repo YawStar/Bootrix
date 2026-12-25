@@ -87,4 +87,21 @@
     <string name="step_name">Step: %1$s</string>
     <string name="time_left">%1$s left</string>
     <string name="keep_still">Keep the drive still. Do not unplug or move it until this finishes.</string>
+    <string name="title_check">Checking USB…</string>
+    <string name="title_write">Writing to USB…</string>
+    <string name="title_verify">Verifying data…</string>
+    <string name="title_finish">Finishing up…</string>
+    <string name="step_of">Step %1$d of %2$d: %3$s</string>
+    <string name="skip_verify">Skip verifying</string>
+    <string name="skip_message">The data is already written. Skip checking it?</string>
+    <string name="ready_title">Your USB drive is ready</string>
+    <string name="ready_written">“%1$s” was written to the USB drive.</string>
+    <string name="ready_unverified">Verification was skipped.</string>
+    <string name="next_eject">Eject the drive here, then unplug it.</string>
+    <string name="next_plug">Plug it into the PC while the PC is turned off.</string>
+    <string name="next_key">Turn the PC on and press its boot-menu key straight away.</string>
+    <string name="next_choose">Choose the USB drive in the boot menu that appears.</string>
+    <string name="next_choose_uefi">Choose the “UEFI” entry for the USB drive in the boot menu.</string>
+    <string name="choose_brand">Choose your PC brand ▾</string>
+    <string name="done_button">Done</string>
 </resources>

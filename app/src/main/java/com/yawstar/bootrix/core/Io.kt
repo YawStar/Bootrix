@@ -29,6 +29,8 @@ interface Progress {
     fun update(stage: String, done: Long, total: Long)
     fun log(message: String)
     fun isCancelled(): Boolean
+    /** The user does not want to wait for the read-back check. */
+    fun skipVerify(): Boolean = false
 }
 
 class CancelledException : RuntimeException("Cancelled")

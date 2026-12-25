@@ -81,6 +81,10 @@ object Flasher {
         pos = 0
         while (pos < iso.size) {
             progress.checkCancel()
+            if (progress.skipVerify()) {
+                progress.log("Verification skipped")
+                return
+            }
             val n = minOf(iso.size - pos, buf.size.toLong()).toInt()
             dev.read(pos / 512, buf, 0, (n + 511) / 512)
             readBack.update(buf, 0, n)

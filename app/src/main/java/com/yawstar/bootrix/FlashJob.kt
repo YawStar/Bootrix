@@ -17,8 +17,12 @@ class FlashJob(
     val iso: Uri?,
     val options: FlashOptions,
     val partitions: List<PartitionSpec> = emptyList(),
-    val full: Boolean = false
+    val full: Boolean = false,
+    val isoName: String = ""
 )
+
+/** A successful flash that the user has not been told about yet. */
+class FlashResult(val isoName: String, val verifySkipped: Boolean, val uefiOnly: Boolean)
 
 /** State shared between the service and the activity (same process). */
 object FlashState {
@@ -27,6 +31,8 @@ object FlashState {
     /** Held by whoever has the USB device open. */
     val usbLock = Any()
     @Volatile var cancel = false
+    @Volatile var skipVerify = false
+    @Volatile var result: FlashResult? = null
     @Volatile var stage = ""
     @Volatile var percent = 0
     @Volatile var task = Task.FLASH
@@ -56,6 +62,8 @@ object FlashState {
     fun reset() {
         synchronized(lines) { lines.clear() }
         cancel = false
+        skipVerify = false
+        result = null
         failure = null
         done = 0
         total = 0
