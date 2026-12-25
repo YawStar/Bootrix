@@ -12,6 +12,7 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -74,16 +75,24 @@ class SettingsActivity : Activity() {
             setPadding(0, dp(8), 0, dp(24))
         }
         val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val back = text("←", 26f, p.text).apply { gravity = Gravity.CENTER; contentDescription = getString(R.string.back) }
-        tappable(back) { onBackPressed() }
-        bar.addView(back, LinearLayout.LayoutParams(dp(56), dp(56)))
+        val back = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_back)
+            imageTintList = ColorStateList.valueOf(p.text)
+            contentDescription = getString(R.string.back)
+            // Round ripple around the arrow, as in the system toolbar.
+            background = RippleDrawable(ColorStateList.valueOf(p.button), null,
+                GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(-1) })
+            setOnClickListener { onBackPressed() }
+        }
+        bar.addView(back, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8); rightMargin = dp(16) })
         val title = when (page) {
             MODE -> R.string.display_mode
             THEME -> R.string.app_theme
             LANGUAGE -> R.string.language
             else -> R.string.settings
         }
-        bar.addView(text(getString(title), 22f, p.text))
+        bar.addView(text(getString(title), 22f, p.text).apply { typeface = Typeface.DEFAULT_BOLD })
+        bar.minimumHeight = dp(64)
         body.addView(bar)
 
         when (page) {

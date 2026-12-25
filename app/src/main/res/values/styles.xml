@@ -4,12 +4,14 @@
         <item name="android:colorPrimaryDark">#161B2E</item>
         <item name="android:colorAccent">#22D3EE</item>
         <item name="android:windowBackground">@color/navy</item>
+        <item name="android:forceDarkAllowed">false</item>
         <item name="android:statusBarColor">#161B2E</item>
         <item name="android:navigationBarColor">#161B2E</item>
     </style>
     <style name="Theme.Bootrix.Light" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">#6366F1</item>
         <item name="android:colorAccent">#4F46E5</item>
+        <item name="android:forceDarkAllowed">false</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>

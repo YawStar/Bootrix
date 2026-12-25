@@ -89,6 +89,7 @@ class FlashService : Service(), Progress {
         FlashState.pending = null
         FlashState.reset()
         FlashState.task = job.task
+        FlashState.isoName = job.isoName
         FlashState.driveName = "${job.device.manufacturerName ?: "USB"} ${job.device.productName ?: "Storage"}"
         FlashState.running = true
         FlashState.changed() // lock the screen at once; opening the drive can take a while

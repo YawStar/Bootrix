@@ -32,6 +32,7 @@ object FlashState {
     val usbLock = Any()
     @Volatile var cancel = false
     @Volatile var skipVerify = false
+    @Volatile var isoName = ""
     @Volatile var result: FlashResult? = null
     @Volatile var stage = ""
     @Volatile var percent = 0

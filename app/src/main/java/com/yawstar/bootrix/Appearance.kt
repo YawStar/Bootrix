@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import java.util.Locale
 
 /** Saved choices from the Settings page. */
@@ -94,5 +95,7 @@ fun Activity.applyAppearance(): Palette {
     window.statusBarColor = p.bg
     window.navigationBarColor = p.bg
     window.decorView.setBackgroundColor(p.bg)
+    // Some phones (MIUI among them) darken light screens themselves when the system is dark.
+    if (Build.VERSION.SDK_INT >= 29) window.decorView.isForceDarkAllowed = false
     return p
 }

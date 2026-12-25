@@ -101,6 +101,7 @@ class MainActivity : Activity() {
     private lateinit var mainScroll: ScrollView
     private lateinit var workPanel: View
     private lateinit var workDrive: TextView
+    private lateinit var workIso: TextView
     private lateinit var workTitle: TextView
     private lateinit var workStep: TextView
     private lateinit var workBar: SlimProgressBar
@@ -421,6 +422,11 @@ class MainActivity : Activity() {
             compoundDrawableTintList = ColorStateList.valueOf(p.text)
         }
         panel.addView(workDrive, edge(8))
+        workIso = text("", 13f, p.muted).apply {
+            background = rounded(p.card, 12)
+            setPadding(dp(20), dp(10), dp(16), dp(10))
+        }
+        panel.addView(workIso, edge(8))
         panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
 
         workTitle = line(24f, p.text)
@@ -477,6 +483,9 @@ class MainActivity : Activity() {
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         workDrive.text = card
+        val writing = FlashState.task == Task.FLASH && FlashState.isoName.isNotEmpty()
+        workIso.visibility = if (writing) View.VISIBLE else View.GONE
+        if (writing) workIso.text = "ISO: ${FlashState.isoName}"
         val stage = FlashState.stage.ifEmpty { "…" }
         val flashing = FlashState.task == Task.FLASH
         workTitle.text = getString(when (FlashState.task) {
