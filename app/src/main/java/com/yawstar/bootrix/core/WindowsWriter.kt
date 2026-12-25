@@ -71,9 +71,9 @@ object WindowsWriter {
         DriveCheck.run(dev, progress)
         val bios = o.scheme == PartitionScheme.MBR
         if (needsDataPartition) progress.log("A file is over 4 GB: using FAT32 boot + exFAT data partitions")
-        val parts = Partitioner.createAll(
-            dev, o.scheme, FileSystemType.FAT32, bios, if (bios) BootCode.mbr else null, firstBytes / 512
-        )
+        val specs = if (needsDataPartition) listOf(firstBytes to FileSystemType.FAT32, 0L to FileSystemType.EXFAT)
+        else listOf(0L to FileSystemType.FAT32)
+        val parts = Partitioner.createLayout(dev, o.scheme, specs, bios, if (bios) BootCode.mbr else null)
         val volume = FatVolume(
             dev, parts[0].startLba, parts[0].sectors, true, o.label, if (bios) BootCode.fat32 else null
         )

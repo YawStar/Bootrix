@@ -5,15 +5,19 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import com.yawstar.bootrix.core.ErrorKind
-import com.yawstar.bootrix.core.FileSystemType
 import com.yawstar.bootrix.core.FlashOptions
+import com.yawstar.bootrix.core.PartitionSpec
 
-/** What the user asked for. [iso] == null means "format only". */
+enum class Task { FLASH, FORMAT, CLEAN, SCAN, CAPACITY }
+
+/** What the user asked for. */
 class FlashJob(
     val device: UsbDevice,
+    val task: Task,
     val iso: Uri?,
     val options: FlashOptions,
-    val fileSystem: FileSystemType
+    val partitions: List<PartitionSpec> = emptyList(),
+    val full: Boolean = false
 )
 
 /** State shared between the service and the activity (same process). */

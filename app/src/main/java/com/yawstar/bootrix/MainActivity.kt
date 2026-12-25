@@ -22,6 +22,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.InputFilter
+import com.yawstar.bootrix.core.PartitionSpec
+import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -62,6 +64,8 @@ private const val ACTION_PERMISSION = "com.yawstar.bootrix.USB_PERMISSION"
 private const val PICK_ISO = 1
 private const val ACTION_INFO_PERMISSION = "com.yawstar.bootrix.USB_INFO_PERMISSION"
 
+private class PartitionRow(val view: View, val title: TextView, val size: EditText, val type: Spinner, val label: EditText)
+
 class MainActivity : Activity() {
     private lateinit var usb: UsbManager
     private var devices: List<UsbDevice> = emptyList()
@@ -79,7 +83,13 @@ class MainActivity : Activity() {
     private var wasRunning = false
     private lateinit var modeSpinner: Spinner
     private lateinit var schemeSpinner: Spinner
-    private lateinit var fsSpinner: Spinner
+    private lateinit var toolSpinner: Spinner
+    private lateinit var fullCheck: CheckBox
+    private lateinit var toolHint: TextView
+    private lateinit var partitionBox: LinearLayout
+    private lateinit var optionsCard: LinearLayout
+    private var labelViews: List<View> = emptyList()
+    private val rows = ArrayList<PartitionRow>()
     private lateinit var labelEdit: EditText
     private lateinit var bypass: CheckBox
     private lateinit var verify: CheckBox
@@ -253,23 +263,36 @@ class MainActivity : Activity() {
         flashCard.addView(bypass)
         flashCard.addView(verify)
 
-        formatCard = card(root, R.string.file_system)
-        fsSpinner = spinner(FileSystemType.values().map { it.label })
-        fsSpinner.setSelection(1)
-        formatCard.addView(fsSpinner)
+        formatCard = card(root, R.string.disk_tools)
+        toolSpinner = spinner(listOf(R.string.tool_format, R.string.tool_clean, R.string.tool_scan, R.string.tool_capacity)
+            .map { getString(it) })
+        formatCard.addView(toolSpinner)
+        toolHint = text("", 12f, SILVER)
+        formatCard.addView(toolHint)
 
-        val common = card(root, R.string.options)
-        common.addView(text(getString(R.string.scheme), 12f, SILVER))
+        partitionBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val rowList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        partitionBox.addView(rowList)
+        val edit = LinearLayout(this)
+        edit.addView(button(R.string.add_partition, CARD_BUTTON) { addRow(rowList) },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        edit.addView(button(R.string.remove_partition, CARD_BUTTON) { removeRow(rowList) },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        partitionBox.addView(edit)
+        formatCard.addView(partitionBox)
+        addRow(rowList)
+        fullCheck = check(R.string.full_format, false)
+        formatCard.addView(fullCheck)
+
+        optionsCard = card(root, R.string.options)
+        optionsCard.addView(text(getString(R.string.scheme), 12f, SILVER))
         schemeSpinner = spinner(listOf(getString(R.string.scheme_mbr), getString(R.string.scheme_gpt)))
-        common.addView(schemeSpinner)
-        common.addView(text(getString(R.string.volume_label), 12f, SILVER))
-        labelEdit = EditText(this).apply {
-            setText("BOOTRIX")
-            setTextColor(Color.WHITE)
-            isSingleLine = true
-            filters = arrayOf(InputFilter.LengthFilter(11))
-        }
-        common.addView(labelEdit)
+        optionsCard.addView(schemeSpinner)
+        val labelTitle = text(getString(R.string.volume_label), 12f, SILVER)
+        optionsCard.addView(labelTitle)
+        labelEdit = labelField("BOOTRIX")
+        optionsCard.addView(labelEdit)
+        labelViews = listOf(labelTitle, labelEdit)
 
         start = button(R.string.start, PRIMARY) { if (FlashState.running) cancelJob() else begin() }
         root.addView(start, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(16) })
@@ -284,9 +307,10 @@ class MainActivity : Activity() {
         logView = text("", 11f, SILVER).apply { typeface = Typeface.MONOSPACE }
         root.addView(logView)
 
-        actionGroup.setOnCheckedChangeListener { _, id ->
-            flashCard.visibility = if (id == idFlash) View.VISIBLE else View.GONE
-            formatCard.visibility = if (id == idFormat) View.VISIBLE else View.GONE
+        actionGroup.setOnCheckedChangeListener { _, _ -> updateSections() }
+        toolSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = updateSections()
+            override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         actionGroup.check(idFlash)
         modeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -314,6 +338,57 @@ class MainActivity : Activity() {
             setEnabledDeep(it, !locked)
             // The title is not a control, so it is not dimmed.
             if (it !is TextView || it is Button) it.alpha = if (locked) 0.4f else 1f
+        }
+    }
+
+    private fun labelField(value: String) = EditText(this).apply {
+        setText(value)
+        setTextColor(Color.WHITE)
+        isSingleLine = true
+        filters = arrayOf(InputFilter.LengthFilter(11))
+    }
+
+    private fun addRow(list: LinearLayout) {
+        if (rows.size >= 4) return toast(getString(R.string.max_partitions))
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val title = text("", 13f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD }
+        val size = EditText(this).apply {
+            hint = getString(R.string.size_hint)
+            setTextColor(Color.WHITE)
+            setHintTextColor(SILVER)
+            textSize = 14f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val type = spinner(FileSystemType.values().map { it.label }).apply { setSelection(1) }
+        val label = labelField(if (rows.isEmpty()) "BOOTRIX" else "DATA${rows.size + 1}")
+        listOf(title, size, type, label).forEach { box.addView(it) }
+        list.addView(box)
+        rows.add(PartitionRow(box, title, size, type, label))
+        rows.forEachIndexed { i, r -> r.title.text = getString(R.string.partition_n, i + 1) }
+    }
+
+    private fun removeRow(list: LinearLayout) {
+        if (rows.size <= 1) return
+        list.removeView(rows.removeAt(rows.lastIndex).view)
+    }
+
+    private fun selectedTask(): Task = if (actionGroup.checkedRadioButtonId == idFlash) Task.FLASH else
+        arrayOf(Task.FORMAT, Task.CLEAN, Task.SCAN, Task.CAPACITY)[toolSpinner.selectedItemPosition.coerceIn(0, 3)]
+
+    private fun updateSections() {
+        val task = selectedTask()
+        fun show(v: View, on: Boolean) { v.visibility = if (on) View.VISIBLE else View.GONE }
+        show(flashCard, task == Task.FLASH)
+        show(formatCard, task != Task.FLASH)
+        show(partitionBox, task == Task.FORMAT)
+        show(fullCheck, task == Task.FORMAT || task == Task.CLEAN)
+        show(optionsCard, task == Task.FLASH || task == Task.FORMAT)
+        labelViews.forEach { show(it, task == Task.FLASH) }
+        toolHint.text = when (task) {
+            Task.CLEAN -> getString(R.string.hint_clean)
+            Task.SCAN -> getString(R.string.hint_scan)
+            Task.CAPACITY -> getString(R.string.hint_capacity)
+            else -> getString(R.string.hint_format)
         }
     }
 
@@ -512,6 +587,7 @@ class MainActivity : Activity() {
 
     private fun confirm() {
         val device = selectedDevice() ?: return
+        if (selectedTask() == Task.SCAN) return launch(device) // read only
         AlertDialog.Builder(this)
             .setTitle(R.string.erase_title)
             .setMessage(getString(R.string.erase_message, deviceSpinner.selectedItem.toString()))
@@ -522,8 +598,8 @@ class MainActivity : Activity() {
 
     private fun launch(device: UsbDevice) {
         if (FlashState.running) return
-        val format = actionGroup.checkedRadioButtonId == idFormat
-        val iso = if (format) null else isoUri ?: return
+        val task = selectedTask()
+        val iso = if (task == Task.FLASH) isoUri ?: return else null
         val options = FlashOptions(
             mode = WriteMode.values()[modeSpinner.selectedItemPosition],
             scheme = PartitionScheme.values()[schemeSpinner.selectedItemPosition],
@@ -531,7 +607,12 @@ class MainActivity : Activity() {
             verify = verify.isChecked,
             label = labelEdit.text.toString().ifBlank { "BOOTRIX" }
         )
-        FlashState.pending = FlashJob(device, iso, options, FileSystemType.values()[fsSpinner.selectedItemPosition])
+        val partitions = rows.map {
+            val gb = it.size.text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
+            PartitionSpec((gb * 1e9).toLong(), FileSystemType.values()[it.type.selectedItemPosition],
+                it.label.text.toString())
+        }
+        FlashState.pending = FlashJob(device, task, iso, options, partitions, fullCheck.isChecked)
         startForegroundService(Intent(this, FlashService::class.java))
     }
 

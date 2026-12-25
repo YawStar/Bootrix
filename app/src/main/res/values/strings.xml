@@ -59,4 +59,19 @@
     <string name="ejecting">Ejecting…</string>
     <string name="reading_drive">Reading drive…</string>
     <string name="need_permission">Allow USB access to see full details.</string>
+    <string name="disk_tools">Disk tools</string>
+    <string name="tool_format">Format / partition</string>
+    <string name="tool_clean">Clean (remove partitions)</string>
+    <string name="tool_scan">Check disk (read scan)</string>
+    <string name="tool_capacity">Capacity test (erases data)</string>
+    <string name="hint_format">Up to 4 partitions. Leave the last size empty to use the rest.</string>
+    <string name="hint_clean">Removes the partition table. Full wipe also overwrites all data.</string>
+    <string name="hint_scan">Reads every sector. Nothing is changed.</string>
+    <string name="hint_capacity">Writes and reads back the whole drive to find fake or bad space. Takes a long time.</string>
+    <string name="add_partition">Add partition</string>
+    <string name="remove_partition">Remove</string>
+    <string name="max_partitions">4 partitions at most</string>
+    <string name="partition_n">Partition %1$d</string>
+    <string name="size_hint">Size in GB (empty = rest)</string>
+    <string name="full_format">Full (overwrite every sector, slow)</string>
 </resources>

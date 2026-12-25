@@ -21,6 +21,27 @@ for spec in "FAT16 MBR 1G fsck.fat" "FAT16 MBR 8G fsck.fat" "FAT32 MBR 4G fsck.f
   echo "ok $spec"
 done
 
+echo "== disk tools"
+for scheme in MBR GPT; do
+  rm -f d.img; truncate -s 3G d.img
+  run multi d.img $scheme >/dev/null
+  n=0
+  while read s c; do
+    n=$((n+1)); dd if=d.img of=p$n.img bs=512 skip=$s count=$c conv=sparse status=none
+  done < <(sfdisk -q -l -o Start,Sectors d.img | tail -3)
+  { fsck.fat -n p1.img && fsck.fat -n p2.img && fsck.exfat -n p3.img; } >fsck.log 2>&1 || { cat fsck.log; exit 1; }
+  run drive d.img >drive.txt
+  for l in ONE TWO THREE; do grep -q "\"$l\"" drive.txt || { cat drive.txt; exit 1; }; done
+  echo "ok $scheme three partitions (FAT16, FAT32, exFAT)"
+done
+run clean d.img quick >/dev/null; run drive d.img | grep -q "Partition table: none" && echo "ok quick clean"
+rm -f d.img; truncate -s 100M d.img; head -c 100M /dev/urandom > d.img
+run clean d.img full >/dev/null; cmp -n 104857600 d.img /dev/zero && echo "ok full wipe"
+run scan d.img >/dev/null && echo "ok scan"
+run capacity d.img good OK
+rm -f d.img; truncate -s 200M d.img; run capacity d.img fake BAD_DRIVE
+rm -f p1.img p2.img p3.img
+
 echo "== windows-style ISO (UDF) to FAT32"
 mkdir -p iso/efi/boot iso/sources "iso/Long Folder Name/sub" payload
 python3 - <<'PY'

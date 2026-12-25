@@ -57,6 +57,18 @@ fun main(a: Array<String>) {
         }
         "iso" -> IsoDetails.describe(FileSrc(a[1])).forEach { println(it) }
         "drive" -> DriveDetails.describe(FileDev(a[1])).forEach { println(it) }
+        "multi" -> DiskTools.format(FileDev(a[1]), PartitionScheme.valueOf(a[2]), listOf(
+            PartitionSpec(500_000_000, FileSystemType.FAT16, "ONE"), PartitionSpec(1_000_000_000, FileSystemType.FAT32, "TWO"),
+            PartitionSpec(0, FileSystemType.EXFAT, "THREE")), true, Quiet)
+        "clean" -> DiskTools.clean(FileDev(a[1]), a[2] == "full", Quiet)
+        "scan" -> DiskTools.scan(FileDev(a[1]), Quiet)
+        "capacity" -> {
+            val real = FileDev(a[1])
+            val got = try { DiskTools.capacityTest(if (a[2] == "good") real else Faulty(real, a[2]), Quiet); "OK" }
+            catch (e: BootrixException) { e.kind.name }
+            println("capacity ${a[2]} -> $got")
+            if (got != a[3]) kotlin.system.exitProcess(1)
+        }
         "split" -> WimSplitter.split(FileSrc(a[1]), a[3].toLong()).forEachIndexed { i, p ->
             java.io.File(a[2], "install${if (i == 0) "" else "${i + 1}"}.swm").outputStream().use { o ->
                 val b = ByteArray(65536); var pos = 0L

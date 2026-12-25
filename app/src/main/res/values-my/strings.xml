@@ -58,4 +58,19 @@
     <string name="ejecting">Eject လုပ်နေသည်…</string>
     <string name="reading_drive">USB ကို ဖတ်နေသည်…</string>
     <string name="need_permission">အချက်အလက် အပြည့်ကြည့်ရန် USB ခွင့်ပြုပါ။</string>
+    <string name="disk_tools">Disk tools</string>
+    <string name="tool_format">Format / partition ခွဲမည်</string>
+    <string name="tool_clean">Clean (partition များ ဖျက်မည်)</string>
+    <string name="tool_scan">Check disk (ဖတ်၍ စစ်မည်)</string>
+    <string name="tool_capacity">ပမာဏစစ်မည် (data ပျက်မည်)</string>
+    <string name="hint_format">Partition ၄ ခုအထိ။ နောက်ဆုံးအရွယ်ကို ကွက်လပ်ထားလျှင် ကျန်နေရာအကုန် ယူမည်။</string>
+    <string name="hint_clean">Partition table ဖျက်သည်။ Full ရွေးလျှင် data အားလုံးကိုပါ zero ရေးသည်။</string>
+    <string name="hint_scan">Sector အားလုံးကို ဖတ်စစ်သည်။ ဘာမှ မပြောင်းပါ။</string>
+    <string name="hint_capacity">ပမာဏအတု/ပျက်နေရာ ရှာရန် drive တစ်ခုလုံး ရေးပြီး ပြန်ဖတ်သည်။ အချိန်ကြာမည်။</string>
+    <string name="add_partition">Partition ထည့်</string>
+    <string name="remove_partition">ဖယ်မည်</string>
+    <string name="max_partitions">Partition ၄ ခုသာ ရသည်</string>
+    <string name="partition_n">Partition %1$d</string>
+    <string name="size_hint">အရွယ် GB (ကွက်လပ် = ကျန်အကုန်)</string>
+    <string name="full_format">Full (sector အားလုံး ရေးမည်၊ ကြာမည်)</string>
 </resources>

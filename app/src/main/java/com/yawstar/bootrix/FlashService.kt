@@ -24,6 +24,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import com.yawstar.bootrix.core.BootrixException
 import com.yawstar.bootrix.core.CancelledException
+import com.yawstar.bootrix.core.DiskTools
 import com.yawstar.bootrix.core.Flasher
 import com.yawstar.bootrix.core.Progress
 import com.yawstar.bootrix.core.RandomSource
@@ -90,7 +91,7 @@ class FlashService : Service(), Progress {
 
         val wake = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bootrix:flash")
-        wake.acquire(3 * 60 * 60 * 1000L)
+        wake.acquire(12 * 60 * 60 * 1000L)
 
         Thread {
             var result = getString(R.string.done)
@@ -152,11 +153,12 @@ class FlashService : Service(), Progress {
             main.postDelayed(watch, 2000)
             try {
                 log("USB: ${dev.model} (${dev.blockCount * dev.blockSize / 1_000_000} MB)")
-                val uri = job.iso
-                if (uri == null) {
-                    Flasher.format(dev, job.fileSystem, job.options.scheme, job.options.label, this)
-                } else {
-                    UriSource.open(this, uri).use { Flasher.flash(it, dev, job.options, this) }
+                when (job.task) {
+                    Task.FLASH -> UriSource.open(this, job.iso!!).use { Flasher.flash(it, dev, job.options, this) }
+                    Task.FORMAT -> DiskTools.format(dev, job.options.scheme, job.partitions, job.full, this)
+                    Task.CLEAN -> DiskTools.clean(dev, job.full, this)
+                    Task.SCAN -> DiskTools.scan(dev, this)
+                    Task.CAPACITY -> DiskTools.capacityTest(dev, this)
                 }
                 dev.flush()
             } finally {

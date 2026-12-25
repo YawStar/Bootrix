@@ -21,43 +21,60 @@ object Partitioner {
     fun create(
         dev: BlockDevice, scheme: PartitionScheme, type: FileSystemType,
         bootable: Boolean, mbrCode: ByteArray?
-    ): Partition = createAll(dev, scheme, type, bootable, mbrCode, 0)[0]
+    ): Partition = createLayout(dev, scheme, listOf(0L to type), bootable, mbrCode)[0]
 
     /**
-     * With [firstSectors] > 0, makes a first partition of that size and an
-     * exFAT data partition in the remaining space.
+     * Works out where each (size in bytes, type) partition goes, without writing.
+     * A size of 0 means the remaining space and is allowed for the last one only.
      */
-    fun createAll(
-        dev: BlockDevice, scheme: PartitionScheme, type: FileSystemType,
-        bootable: Boolean, mbrCode: ByteArray?, firstSectors: Long
-    ): List<Partition> {
+    fun plan(dev: BlockDevice, scheme: PartitionScheme, specs: List<Pair<Long, FileSystemType>>): List<Partition> {
         if (dev.blockSize != 512) throw BootrixException("Only 512-byte sector drives are supported")
         val total = dev.blockCount
         if (total < 65536) throw BootrixException("Drive is too small")
-        dev.zero(0, START)
-        dev.zero(total - START, START)
-
-        var sectors = (if (scheme == PartitionScheme.GPT) total - START - 34 else total - START)
-        sectors = sectors / START * START
-        sectors = minOf(sectors, 0xFFFFFFFFL - START)
-        // FAT16 tops out at 2 GiB with 32 KiB clusters.
-        if (type == FileSystemType.FAT16) sectors = minOf(sectors, 4_000_000L / START * START)
-        val parts = if (firstSectors <= 0) listOf(Partition(START, sectors)) else {
-            val first = alignUp(firstSectors, START)
-            if (first >= sectors) throw BootrixException("The drive is too small for this ISO")
-            listOf(Partition(START, first), Partition(START + first, sectors - first))
+        if (specs.isEmpty() || specs.size > 4) throw BootrixException("Choose 1 to 4 partitions")
+        var end = if (scheme == PartitionScheme.GPT) total - 34 else total
+        if (scheme == PartitionScheme.MBR) end = minOf(end, 0xFFFFFFFFL)
+        var at = START
+        return specs.mapIndexed { i, (bytes, type) ->
+            val rest = bytes <= 0
+            if (rest && i != specs.lastIndex) throw BootrixException("Only the last partition may have an empty size")
+            val room = (end - at) / START * START
+            var sectors = if (rest) room else alignUp(bytes / 512, START)
+            // FAT16 tops out at 2 GiB with 32 KiB clusters.
+            val fat16Max = 4_000_000L / START * START
+            if (type == FileSystemType.FAT16 && sectors > fat16Max) {
+                if (!rest) throw BootrixException("FAT16 partitions can be 2 GB at most")
+                sectors = fat16Max
+            }
+            if (sectors > room) throw BootrixException("The partitions are larger than the drive")
+            if (sectors < 65536L * 2) {
+                if (specs.size > 1 || sectors <= 0) throw BootrixException("Each partition needs at least 70 MB")
+            }
+            Partition(at, sectors).also { at += sectors }
         }
-        if (scheme == PartitionScheme.MBR) writeMbr(dev, parts, type, bootable, mbrCode)
+    }
+
+    fun createLayout(
+        dev: BlockDevice, scheme: PartitionScheme, specs: List<Pair<Long, FileSystemType>>,
+        bootable: Boolean, mbrCode: ByteArray?
+    ): List<Partition> {
+        val parts = plan(dev, scheme, specs)
+        dev.zero(0, START)
+        dev.zero(dev.blockCount - START, START)
+        // Old file systems at the new start positions would otherwise show through.
+        parts.forEach { dev.zero(it.startLba, minOf(it.sectors, 128)) }
+        val types = specs.map { it.second }
+        if (scheme == PartitionScheme.MBR) writeMbr(dev, parts, types, bootable, mbrCode)
         else writeGpt(dev, parts)
         return parts
     }
 
-    private fun writeMbr(dev: BlockDevice, parts: List<Partition>, type: FileSystemType, bootable: Boolean, code: ByteArray?) {
+    private fun writeMbr(dev: BlockDevice, parts: List<Partition>, types: List<FileSystemType>, bootable: Boolean, code: ByteArray?) {
         val mbr = ByteArray(512)
         code?.copyInto(mbr, 0, 0, minOf(code.size, 440))
         mbr.put32(440, SecureRandom().nextInt().toLong() and 0xFFFFFFFFL)
         parts.forEachIndexed { i, p ->
-            val t = if (i == 0) type.mbrType else FileSystemType.EXFAT.mbrType
+            val t = types[i].mbrType
             entry(mbr, 446 + i * 16, if (bootable && i == 0) 0x80 else 0, t, p.startLba, p.sectors)
         }
         mbr.put16(510, 0xAA55)
