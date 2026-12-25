@@ -40,6 +40,9 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import com.yawstar.bootrix.core.DriveDetails
+import com.yawstar.bootrix.core.IsoDetails
+import com.yawstar.bootrix.core.formatSize
 import com.yawstar.bootrix.core.ErrorKind
 import com.yawstar.bootrix.core.FileSystemType
 import com.yawstar.bootrix.core.FlashOptions
@@ -57,6 +60,7 @@ private val CARD = Color.parseColor("#1F2640")
 
 private const val ACTION_PERMISSION = "com.yawstar.bootrix.USB_PERMISSION"
 private const val PICK_ISO = 1
+private const val ACTION_INFO_PERMISSION = "com.yawstar.bootrix.USB_INFO_PERMISSION"
 
 class MainActivity : Activity() {
     private lateinit var usb: UsbManager
@@ -69,6 +73,10 @@ class MainActivity : Activity() {
     private lateinit var flashCard: LinearLayout
     private lateinit var formatCard: LinearLayout
     private lateinit var isoText: TextView
+    private lateinit var driveText: TextView
+    private val asked = HashSet<String>()
+    private val ejected = HashSet<String>()
+    private var wasRunning = false
     private lateinit var modeSpinner: Spinner
     private lateinit var schemeSpinner: Spinner
     private lateinit var fsSpinner: Spinner
@@ -86,10 +94,20 @@ class MainActivity : Activity() {
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == ACTION_PERMISSION) {
+            if (intent.action == ACTION_INFO_PERMISSION) {
+                showDriveInfo()
+            } else if (intent.action == ACTION_PERMISSION) {
                 if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) confirm()
                 else toast(getString(R.string.permission_denied))
-            } else refreshDevices()
+            } else {
+                if (intent.action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
+                    // Forget it, so that a replugged drive is read again.
+                    val present = usb.deviceList.keys
+                    ejected.retainAll(present)
+                    asked.retainAll(present)
+                }
+                refreshDevices()
+            }
         }
     }
 
@@ -99,6 +117,7 @@ class MainActivity : Activity() {
         buildUi()
 
         val filter = IntentFilter(ACTION_PERMISSION).apply {
+            addAction(ACTION_INFO_PERMISSION)
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
             addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
         }
@@ -203,7 +222,17 @@ class MainActivity : Activity() {
         val usbCard = card(root, R.string.usb_drive)
         deviceSpinner = spinner(emptyList())
         usbCard.addView(deviceSpinner)
-        usbCard.addView(button(R.string.refresh, CARD_BUTTON) { refreshDevices() })
+        val row = LinearLayout(this)
+        row.addView(button(R.string.refresh, CARD_BUTTON) { refreshDevices() }, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(button(R.string.eject, CARD_BUTTON) { eject() },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        usbCard.addView(row)
+        driveText = text("", 13f, SILVER).apply { setTextIsSelectable(true) }
+        usbCard.addView(driveText)
+        deviceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = showDriveInfo()
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
 
         actionGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         actionGroup.addView(radio(R.string.flash_iso, idFlash))
@@ -211,7 +240,7 @@ class MainActivity : Activity() {
         root.addView(actionGroup)
 
         flashCard = card(root, R.string.iso_image)
-        isoText = text(getString(R.string.no_iso), 14f, SILVER)
+        isoText = text(getString(R.string.no_iso), 13f, SILVER).apply { setTextIsSelectable(true) }
         flashCard.addView(isoText)
         flashCard.addView(button(R.string.select_iso, PRIMARY) { pickIso() })
         flashCard.addView(text(getString(R.string.write_mode), 12f, SILVER))
@@ -301,6 +330,10 @@ class MainActivity : Activity() {
 
     private fun render() {
         lock(FlashState.running)
+        val finished = wasRunning && !FlashState.running
+        wasRunning = FlashState.running
+        // Not after a failure: probing a sick drive would delay "Try again".
+        if (finished && FlashState.failure == null) showDriveInfo()
         progress.progress = FlashState.percent
         status.text = if (FlashState.running) "${FlashState.stage}  ${FlashState.percent}%" else FlashState.stage
         logView.text = FlashState.logText().lines().takeLast(40).joinToString("\n")
@@ -353,6 +386,80 @@ class MainActivity : Activity() {
         deviceSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
     }
 
+    private fun showDriveInfo() {
+        val device = selectedDevice()
+        if (device == null) { driveText.text = ""; return }
+        if (FlashState.running) return
+        val name = device.deviceName
+        if (name in ejected) { driveText.text = getString(R.string.ejected); return }
+
+        val basic = StringBuilder()
+        basic.append("Maker: ${device.manufacturerName ?: "-"}\nProduct: ${device.productName ?: "-"}\n")
+        basic.append("ID: %04X:%04X".format(device.vendorId, device.productId))
+        if (!usb.hasPermission(device)) {
+            driveText.text = "$basic\n${getString(R.string.need_permission)}"
+            if (asked.add(name)) requestUsb(device, ACTION_INFO_PERMISSION)
+            return
+        }
+        try {
+            device.serialNumber?.let { basic.append("\nSerial: $it") }
+        } catch (e: SecurityException) {
+            // Not readable on this Android version.
+        }
+        driveText.text = "$basic\n${getString(R.string.reading_drive)}"
+        Thread {
+            val result = runCatching {
+                synchronized(FlashState.usbLock) {
+                    if (FlashState.running) return@Thread
+                    UsbBlockDevice.open(usb, device).use { dev ->
+                        val bytes = dev.blockCount * dev.blockSize
+                        val lines = arrayListOf(
+                            "Model: ${dev.model}  (rev ${dev.revision})",
+                            "Capacity: ${formatSize(bytes)}  (%.2f GiB)".format(bytes / 1073741824.0),
+                            "Sectors: ${dev.blockCount} × ${dev.blockSize} bytes",
+                            "Link: ${dev.linkInfo()}",
+                            "Media: ${if (dev.removableMedia) "removable" else "fixed"}"
+                        )
+                        lines.addAll(DriveDetails.describe(dev))
+                        // Asked last: some sticks dislike this command.
+                        val locked = dev.writeProtected()
+                        lines.add("Write protected: ${if (locked == null) "unknown" else if (locked) "YES" else "no"}")
+                        lines.joinToString("\n")
+                    }
+                }
+            }
+            runOnUiThread {
+                if (selectedDevice()?.deviceName != name || name in ejected) return@runOnUiThread
+                driveText.text = "$basic\n" + result.getOrElse { it.message ?: "Cannot read the drive" }
+            }
+        }.start()
+    }
+
+    private fun eject() {
+        val device = selectedDevice() ?: return toast(getString(R.string.no_usb))
+        if (FlashState.running) return
+        if (!usb.hasPermission(device)) return requestUsb(device, ACTION_INFO_PERMISSION)
+        driveText.text = getString(R.string.ejecting)
+        Thread {
+            val result = runCatching {
+                synchronized(FlashState.usbLock) { UsbBlockDevice.open(usb, device).use { it.eject() } }
+            }
+            runOnUiThread {
+                result.onSuccess {
+                    ejected.add(device.deviceName)
+                    driveText.text = getString(R.string.ejected)
+                    toast(getString(R.string.ejected))
+                }.onFailure { driveText.text = getString(R.string.failed, it.message) }
+            }
+        }.start()
+    }
+
+    private fun requestUsb(device: UsbDevice, action: String) {
+        val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        val intent = Intent(action).setPackage(packageName)
+        usb.requestPermission(device, PendingIntent.getBroadcast(this, 0, intent, flags))
+    }
+
     private fun pickIso() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
         startActivityForResult(i, PICK_ISO)
@@ -378,17 +485,12 @@ class MainActivity : Activity() {
         }
         isoText.text = getString(R.string.checking, name)
         Thread {
-            val result = runCatching { UriSource.open(this, uri).use { it.size to Flasher.inspect(it) } }
+            val result = runCatching { UriSource.open(this, uri).use { Flasher.inspect(it) to IsoDetails.describe(it) } }
             runOnUiThread {
                 if (isoUri != uri) return@runOnUiThread
-                result.onSuccess { (size, info) ->
+                result.onSuccess { (info, details) ->
                     isoInfo = info
-                    val kind = when {
-                        info.isWindows -> "Windows"
-                        info.isHybrid -> "Linux / hybrid"
-                        else -> getString(R.string.not_bootable)
-                    }
-                    isoText.text = "$name\n${size / 1_000_000} MB  •  $kind"
+                    isoText.text = "$name\n\n" + details.joinToString("\n")
                     updateChecks()
                 }.onFailure {
                     isoUri = null
@@ -402,11 +504,10 @@ class MainActivity : Activity() {
 
     private fun begin() {
         val device = selectedDevice() ?: return toast(getString(R.string.no_usb))
+        if (device.deviceName in ejected) return toast(getString(R.string.ejected))
         if (actionGroup.checkedRadioButtonId == idFlash && isoInfo == null) return toast(getString(R.string.no_iso))
         if (usb.hasPermission(device)) return confirm()
-        val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-        val intent = Intent(ACTION_PERMISSION).setPackage(packageName)
-        usb.requestPermission(device, PendingIntent.getBroadcast(this, 0, intent, flags))
+        requestUsb(device, ACTION_PERMISSION)
     }
 
     private fun confirm() {

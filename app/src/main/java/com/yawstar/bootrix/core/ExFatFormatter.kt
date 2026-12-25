@@ -211,6 +211,7 @@ class ExFatVolume(private val dev: BlockDevice, private val part: Partition, lab
         region.put8(109, spcShift)
         region.put8(110, 1)
         region.put8(111, 0x80)
+        region.put8(112, ((next - 2) * 100 / count).toInt())
         region.fill(0xF4.toByte(), 120, 510)
         region.put16(510, 0xAA55)
         for (s in 1..8) region.put32(s * 512 + 508, 0xAA550000L)

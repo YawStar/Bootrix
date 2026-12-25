@@ -20,6 +20,8 @@ class FlashJob(
 object FlashState {
     @Volatile var pending: FlashJob? = null
     @Volatile var running = false
+    /** Held by whoever has the USB device open. */
+    val usbLock = Any()
     @Volatile var cancel = false
     @Volatile var stage = ""
     @Volatile var percent = 0

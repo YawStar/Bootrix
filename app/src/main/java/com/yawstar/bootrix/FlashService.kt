@@ -95,7 +95,7 @@ class FlashService : Service(), Progress {
         Thread {
             var result = getString(R.string.done)
             try {
-                run(job)
+                synchronized(FlashState.usbLock) { run(job) }
                 FlashState.percent = 100
             } catch (e: CancelledException) {
                 result = getString(R.string.cancelled)

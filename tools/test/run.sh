@@ -73,7 +73,7 @@ head -c 100000 /dev/urandom > iso/efi/boot/bootx64.efi
 for i in $(seq 1 300); do echo $i > "iso/Long Folder Name/sub/a rather long file name $i.txt"; done
 : > iso/sources/empty.dat
 for i in 1 2 3 4; do head -c 600000 /dev/urandom > payload/f$i; done
-wimlib-imagex capture payload iso/sources/install.wim --compress=maximum >/dev/null
+wimlib-imagex capture payload iso/sources/install.wim "Windows 11 Pro" --compress=maximum >/dev/null
 genisoimage -quiet -udf -o win.iso iso
 rm -f d.img; truncate -s 1G d.img
 run flash win.iso d.img MBR
@@ -82,6 +82,12 @@ fsck.fat -n part.img >fsck.log || { cat fsck.log; exit 1; }
 mkdir out; MTOOLS_SKIP_CHECK=1 mcopy -s -n -i part.img '::*' out/
 diff -r iso out -x autounattend.xml && echo "ok files identical"
 python3 -c "import xml.dom.minidom as m; m.parse('out/autounattend.xml')" && echo "ok autounattend.xml well-formed"
+
+echo "== details"
+run iso win.iso >info.txt; cat info.txt
+grep -q "Windows 11 Pro" info.txt && grep -q "Type: Windows installer" info.txt
+run drive d.img >drive.txt; cat drive.txt
+grep -q "Partition table: MBR" drive.txt && grep -q 'FAT32.*"BOOTRIX"' drive.txt && grep -q "used about" drive.txt
 
 echo "== BIOS boot in QEMU"
 timeout 30 qemu-system-x86_64 -drive file=d.img,format=raw -m 128 -display none -serial file:serial.log || true
@@ -112,6 +118,8 @@ for scheme in MBR GPT; do
   rm -rf r1 r2; mkdir r1; MTOOLS_SKIP_CHECK=1 mcopy -s -n -i p1.img '::*' r1/
   tsk_recover -a -f exfat p2.img r2 >/dev/null
   [ "$(ls r1/sources)" = boot.wim ]
+  run drive d.img >drive.txt; grep -q "Partition table: $scheme" drive.txt
+  grep -q 'exFAT.*"BOOTRIXDATA"' drive.txt || { cat drive.txt; exit 1; }
   for f in sources/install.esd boot/bcd efi/boot/bootx64.efi support/readme.txt; do cmp iso/$f r2/$f; done
   [ ! -e r2/sources/boot.wim ]
   echo "ok $scheme two-partition layout, contents identical"

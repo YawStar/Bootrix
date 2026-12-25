@@ -54,4 +54,9 @@
     <string name="err_iso">Copy the ISO to internal storage, check the file, and select it again.</string>
     <string name="err_other_title">Could not finish</string>
     <string name="err_other">See the detail below.</string>
+    <string name="eject">Eject</string>
+    <string name="ejected">Ejected. It is safe to unplug the drive.</string>
+    <string name="ejecting">Ejecting…</string>
+    <string name="reading_drive">Reading drive…</string>
+    <string name="need_permission">Allow USB access to see full details.</string>
 </resources>

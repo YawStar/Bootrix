@@ -31,6 +31,10 @@ class UsbBlockDevice private constructor(
         private set
     var model = ""
         private set
+    var revision = ""
+        private set
+    var removableMedia = false
+        private set
     private var tag = 0
     /** Receives a line each time a transfer has to be repeated. */
     var onRetry: (String) -> Unit = {}
@@ -89,6 +93,8 @@ class UsbBlockDevice private constructor(
         val inquiry = ByteArray(36)
         command(byteArrayOf(0x12, 0, 0, 0, 36, 0), inquiry, 0, 36, true)
         model = String(inquiry, 8, 24, Charsets.US_ASCII).trim().replace(Regex("\\s+"), " ")
+        revision = String(inquiry, 32, 4, Charsets.US_ASCII).trim()
+        removableMedia = inquiry[1].toInt() and 0x80 != 0
 
         var ready = false
         var attempt = 0
@@ -266,6 +272,39 @@ class UsbBlockDevice private constructor(
 
     private fun clearHalt(ep: UsbEndpoint) {
         conn.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 2000)
+    }
+
+    /** Link facts from the USB descriptors. */
+    fun linkInfo(): String {
+        val d = conn.rawDescriptors
+        val version = if (d != null && d.size > 3) "USB %x.%02x".format(d[3].toInt() and 0xFF, d[2].toInt() and 0xFF) else "USB"
+        val speed = when (output.maxPacketSize) {
+            1024 -> "SuperSpeed (USB 3)"
+            512 -> "High Speed (USB 2.0)"
+            else -> "Full Speed (slow)"
+        }
+        return "$version, running at $speed"
+    }
+
+    /** MODE SENSE(6) header; null if the drive does not answer it. */
+    fun writeProtected(): Boolean? = try {
+        val header = ByteArray(4)
+        command(byteArrayOf(0x1A, 0, 0x3F, 0, 4, 0), header, 0, 4, true, retries = 1)
+        header[2].toInt() and 0x80 != 0
+    } catch (e: BootrixException) {
+        null
+    }
+
+    /** Flushes, unlocks and ejects the medium so that it is safe to unplug. */
+    fun eject() {
+        flush()
+        for (cdb in listOf(byteArrayOf(0x1E, 0, 0, 0, 0, 0), byteArrayOf(0x1B, 0, 0, 0, 0x02, 0))) {
+            try {
+                command(cdb, ByteArray(0), 0, 0, false, retries = 1)
+            } catch (e: BootrixException) {
+                // Many sticks have no eject mechanism; the flush above is what matters.
+            }
+        }
     }
 
     override fun close() {

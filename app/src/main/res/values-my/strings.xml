@@ -53,4 +53,9 @@
     <string name="err_iso">ISO ကို ဖုန်း storage ထဲ ကူးပြီး ဖိုင်ကို စစ်ကာ ပြန်ရွေးပါ။</string>
     <string name="err_other_title">မပြီးမြောက်ပါ</string>
     <string name="err_other">အောက်ပါ အသေးစိတ်ကို ကြည့်ပါ။</string>
+    <string name="eject">Eject</string>
+    <string name="ejected">Eject ပြီးပါပြီ။ USB ဖြုတ်နိုင်ပါပြီ။</string>
+    <string name="ejecting">Eject လုပ်နေသည်…</string>
+    <string name="reading_drive">USB ကို ဖတ်နေသည်…</string>
+    <string name="need_permission">အချက်အလက် အပြည့်ကြည့်ရန် USB ခွင့်ပြုပါ။</string>
 </resources>

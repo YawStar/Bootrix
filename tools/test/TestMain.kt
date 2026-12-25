@@ -55,6 +55,8 @@ fun main(a: Array<String>) {
             println("fault ${a[3]} -> $got")
             if (got != a[4]) kotlin.system.exitProcess(1)
         }
+        "iso" -> IsoDetails.describe(FileSrc(a[1])).forEach { println(it) }
+        "drive" -> DriveDetails.describe(FileDev(a[1])).forEach { println(it) }
         "split" -> WimSplitter.split(FileSrc(a[1]), a[3].toLong()).forEachIndexed { i, p ->
             java.io.File(a[2], "install${if (i == 0) "" else "${i + 1}"}.swm").outputStream().use { o ->
                 val b = ByteArray(65536); var pos = 0L
