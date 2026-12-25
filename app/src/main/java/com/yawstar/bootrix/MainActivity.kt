@@ -15,6 +15,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.net.Uri
@@ -182,6 +183,10 @@ class MainActivity : Activity() {
         cornerRadius = dp(radius).toFloat()
     }
 
+    /** Adds a ripple so that a tap is visible. */
+    private fun pressable(shape: GradientDrawable) =
+        RippleDrawable(ColorStateList.valueOf(Color.argb(110, 255, 255, 255)), shape, null)
+
     private fun text(s: CharSequence, size: Float = 14f, color: Int = Color.WHITE) = TextView(this).apply {
         text = s
         textSize = size
@@ -204,7 +209,7 @@ class MainActivity : Activity() {
         text = getString(s)
         isAllCaps = false
         setTextColor(Color.WHITE)
-        background = rounded(color, 10)
+        background = pressable(rounded(color, 10))
         setOnClickListener { onClick() }
     }
 
@@ -233,18 +238,15 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(24))
         }
         val version = packageManager.getPackageInfo(packageName, 0).versionName
-        // "YawStar" in white, "Bootrix" in the primary colour.
-        val title = SpannableString("YawStar Bootrix")
-        title.setSpan(ForegroundColorSpan(Color.WHITE), 0, 7, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        root.addView(text(title, 30f, PRIMARY).apply { typeface = Typeface.DEFAULT_BOLD })
+        root.addView(appTitle())
         root.addView(text("Create. Flash. Boot.  •  v$version", 13f, SILVER))
 
         val usbCard = card(root, R.string.usb_drive)
         deviceSpinner = spinner(emptyList())
         usbCard.addView(deviceSpinner)
         val row = LinearLayout(this)
-        row.addView(button(R.string.refresh, CARD_BUTTON) { asked.clear(); refreshDevices() }, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(button(R.string.eject, CARD_BUTTON) { eject() },
+        row.addView(button(R.string.refresh, PRIMARY) { asked.clear(); refreshDevices() }, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(button(R.string.eject, PRIMARY) { eject() },
             LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         usbCard.addView(row)
         driveText = text("", 13f, SILVER).apply { setTextIsSelectable(true) }
@@ -346,6 +348,13 @@ class MainActivity : Activity() {
         if (view is ViewGroup) for (i in 0 until view.childCount) setEnabledDeep(view.getChildAt(i), enabled)
     }
 
+    /** "YawStar" in white, "Bootrix" in the primary colour. */
+    private fun appTitle(): TextView {
+        val title = SpannableString("YawStar Bootrix")
+        title.setSpan(ForegroundColorSpan(Color.WHITE), 0, 7, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return text(title, 30f, PRIMARY).apply { typeface = Typeface.DEFAULT_BOLD }
+    }
+
     /** Full screen shown while a job runs: step, bar, amounts and Cancel. */
     private fun buildWorkPanel(): View {
         fun line(size: Float, color: Int) = text("", size, color).apply { gravity = Gravity.CENTER_HORIZONTAL }
@@ -354,11 +363,18 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(24))
         }
+        // Slightly wider than the rest, to line up with the main screen.
+        fun edge(top: Int) = space(top).apply { leftMargin = -dp(4); rightMargin = -dp(4) }
+        panel.addView(appTitle(), edge(0))
         workDrive = text("", 15f, Color.WHITE).apply {
-            background = rounded(Color.parseColor("#363C7A"))
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = rounded(Color.parseColor("#3A4275"), 12)
+            setPadding(dp(20), dp(12), dp(16), dp(12))
+            minHeight = dp(46)
+            gravity = Gravity.CENTER_VERTICAL
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_usb_stick, 0, 0, 0)
+            compoundDrawablePadding = dp(14)
         }
-        panel.addView(workDrive)
+        panel.addView(workDrive, edge(8))
         panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
 
         workTitle = line(24f, Color.WHITE)
@@ -375,7 +391,7 @@ class MainActivity : Activity() {
         panel.addView(warning, space(12))
 
         val cancel = button(R.string.cancel, NAVY) { cancelJob() }.apply {
-            background = rounded(NAVY, 24).apply { setStroke(dp(1), SILVER) }
+            background = pressable(rounded(NAVY, 24).apply { setStroke(dp(1), SILVER) })
             setPadding(dp(32), 0, dp(32), 0)
         }
         panel.addView(cancel, LinearLayout.LayoutParams(-2, dp(48)).apply {
@@ -407,7 +423,12 @@ class MainActivity : Activity() {
             workBar.setFraction(0f)
             return
         }
-        workDrive.text = "●  ${FlashState.driveName}  —  ${getString(R.string.working)}"
+        val card = SpannableString("${FlashState.driveName}   ●  ${getString(R.string.working)}")
+        card.setSpan(
+            ForegroundColorSpan(Color.parseColor("#A8C7FA")), FlashState.driveName.length, card.length,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        workDrive.text = card
         workTitle.text = getString(when (FlashState.task) {
             Task.FLASH -> R.string.work_flash
             Task.FORMAT -> R.string.work_format
