@@ -111,4 +111,13 @@
     <string name="erase_writes">%1$s (%2$s) ကို ရေးပါမည်။</string>
     <string name="erase_warning">ရွေးထားသော USB ထဲက partition နှင့် file အားလုံး အပါအဝင် data အကုန် ပျက်သွားပါမည်။ USB မှန်မမှန် သေချာစစ်ပါ။ ပြန်ယူ၍ မရပါ။</string>
     <string name="erase_understand">USB တစ်ခုလုံး ပျက်သွားမည်ကို နားလည်ပါသည်</string>
+    <string name="settings">ဆက်တင်များ</string>
+    <string name="appearance">အသွင်အပြင်</string>
+    <string name="display_mode">Display mode</string>
+    <string name="app_theme">App theme</string>
+    <string name="language">ဘာသာစကား</string>
+    <string name="system_default">ဖုန်းအတိုင်း</string>
+    <string name="mode_light">အလင်း</string>
+    <string name="mode_dark">အမှောင်</string>
+    <string name="back">နောက်သို့</string>
 </resources>

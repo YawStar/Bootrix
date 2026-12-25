@@ -15,12 +15,12 @@ import android.view.animation.LinearInterpolator
  * dot at the end. A highlight sweeps along the filled part so that it is visible
  * that the job is alive even when the percentage barely moves.
  */
-class SlimProgressBar(context: Context) : View(context) {
+class SlimProgressBar(context: Context, private val palette: Palette) : View(context) {
     private val density = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#333B5C") }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#22D3EE") }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.track }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.accent }
 
     private var shown = 0f
     private var target = 0f
@@ -65,7 +65,7 @@ class SlimProgressBar(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         fill.shader = LinearGradient(
             0f, 0f, w.toFloat(), 0f,
-            Color.parseColor("#6366F1"), Color.parseColor("#22D3EE"), Shader.TileMode.CLAMP
+            palette.primary, palette.accent, Shader.TileMode.CLAMP
         )
     }
 

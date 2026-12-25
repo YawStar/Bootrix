@@ -39,6 +39,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -57,11 +58,6 @@ import com.yawstar.bootrix.core.PartitionScheme
 import com.yawstar.bootrix.core.WriteMode
 import com.yawstar.bootrix.usb.UsbBlockDevice
 
-private val PRIMARY = Color.parseColor("#6366F1")
-private val CYAN = Color.parseColor("#22D3EE")
-private val SILVER = Color.parseColor("#C0C7D1")
-private val NAVY = Color.parseColor("#161B2E")
-private val CARD = Color.parseColor("#1F2640")
 
 private const val ACTION_PERMISSION = "com.yawstar.bootrix.USB_PERMISSION"
 private const val PICK_ISO = 1
@@ -71,6 +67,8 @@ private const val ACTION_INFO_PERMISSION = "com.yawstar.bootrix.USB_INFO_PERMISS
 private class PartitionRow(val view: View, val title: TextView, val size: EditText, val type: Spinner, val label: EditText)
 
 class MainActivity : Activity() {
+    private lateinit var p: Palette
+    private var applied = ""
     private lateinit var usb: UsbManager
     private var devices: List<UsbDevice> = emptyList()
     private var isoUri: Uri? = null
@@ -142,7 +140,11 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.localized(base))
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        p = applyAppearance()
+        applied = Settings.signature(this)
         super.onCreate(savedInstanceState)
         usb = getSystemService(USB_SERVICE) as UsbManager
         buildUi()
@@ -159,17 +161,36 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
 
-        savedInstanceState?.getString("iso")?.let { setIso(Uri.parse(it)) }
+        savedInstanceState?.let { saved ->
+            saved.getStringArrayList("ejected")?.let { ejected.addAll(it) }
+            actionGroup.check(if (saved.getBoolean("format")) idFormat else idFlash)
+            modeSpinner.setSelection(saved.getInt("mode"))
+            schemeSpinner.setSelection(saved.getInt("scheme"))
+            toolSpinner.setSelection(saved.getInt("tool"))
+            saved.getString("label")?.let { labelEdit.setText(it) }
+            bypass.isChecked = saved.getBoolean("bypass")
+            verify.isChecked = saved.getBoolean("verify", true)
+            saved.getString("iso")?.let { setIso(Uri.parse(it)) }
+        }
         refreshDevices()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         isoUri?.let { outState.putString("iso", it.toString()) }
+        outState.putStringArrayList("ejected", ArrayList(ejected))
+        outState.putBoolean("format", actionGroup.checkedRadioButtonId == idFormat)
+        outState.putInt("mode", modeSpinner.selectedItemPosition)
+        outState.putInt("scheme", schemeSpinner.selectedItemPosition)
+        outState.putInt("tool", toolSpinner.selectedItemPosition)
+        outState.putString("label", labelEdit.text.toString())
+        outState.putBoolean("bypass", bypass.isChecked)
+        outState.putBoolean("verify", verify.isChecked)
     }
 
     override fun onResume() {
         super.onResume()
+        if (applied != Settings.signature(this)) return recreate() // changed in Settings
         FlashState.listener = { render() }
         render()
     }
@@ -197,9 +218,9 @@ class MainActivity : Activity() {
 
     /** Adds a ripple so that a tap is visible. */
     private fun pressable(shape: GradientDrawable) =
-        RippleDrawable(ColorStateList.valueOf(Color.argb(110, 255, 255, 255)), shape, null)
+        RippleDrawable(ColorStateList.valueOf(if (p.light) 0x33000000 else 0x6EFFFFFF), shape, null)
 
-    private fun text(s: CharSequence, size: Float = 14f, color: Int = Color.WHITE) = TextView(this).apply {
+    private fun text(s: CharSequence, size: Float = 14f, color: Int = p.text) = TextView(this).apply {
         text = s
         textSize = size
         setTextColor(color)
@@ -209,10 +230,10 @@ class MainActivity : Activity() {
     private fun card(parent: LinearLayout, title: Int): LinearLayout {
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(CARD)
+            background = rounded(p.card)
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        c.addView(text(getString(title), 13f, CYAN).apply { typeface = Typeface.DEFAULT_BOLD })
+        c.addView(text(getString(title), 13f, p.accent).apply { typeface = Typeface.DEFAULT_BOLD })
         parent.addView(c, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         return c
     }
@@ -220,7 +241,7 @@ class MainActivity : Activity() {
     private fun button(s: Int, color: Int, onClick: () -> Unit) = Button(this).apply {
         text = getString(s)
         isAllCaps = false
-        setTextColor(Color.WHITE)
+        setTextColor(p.on(color))
         background = pressable(rounded(color, 10))
         setOnClickListener { onClick() }
     }
@@ -233,15 +254,15 @@ class MainActivity : Activity() {
     private fun check(s: Int, on: Boolean) = CheckBox(this).apply {
         text = getString(s)
         isChecked = on
-        setTextColor(Color.WHITE)
-        buttonTintList = ColorStateList.valueOf(CYAN)
+        setTextColor(p.text)
+        buttonTintList = ColorStateList.valueOf(p.accent)
     }
 
     private fun radio(s: Int, viewId: Int) = RadioButton(this).apply {
         id = viewId
         text = getString(s)
-        setTextColor(Color.WHITE)
-        buttonTintList = ColorStateList.valueOf(CYAN)
+        setTextColor(p.text)
+        buttonTintList = ColorStateList.valueOf(p.accent)
     }
 
     private fun buildUi() {
@@ -250,18 +271,30 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(24))
         }
         val version = packageManager.getPackageInfo(packageName, 0).versionName
-        root.addView(appTitle())
-        root.addView(text("Create. Flash. Boot.  •  v$version", 13f, SILVER))
+        val header = LinearLayout(this)
+        val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        names.addView(appTitle())
+        names.addView(text("Create. Flash. Boot.  •  v$version", 13f, p.muted))
+        header.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+        val gear = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_settings)
+            imageTintList = ColorStateList.valueOf(p.text)
+            contentDescription = getString(R.string.settings)
+            background = pressable(rounded(p.bg, 24))
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        }
+        header.addView(gear, LinearLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(header)
 
         val usbCard = card(root, R.string.usb_drive)
         deviceSpinner = spinner(emptyList())
         usbCard.addView(deviceSpinner)
         val row = LinearLayout(this)
-        row.addView(button(R.string.refresh, PRIMARY) { asked.clear(); refreshDevices() }, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(button(R.string.eject, PRIMARY) { eject() },
+        row.addView(button(R.string.refresh, p.primary) { asked.clear(); refreshDevices() }, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(button(R.string.eject, p.primary) { eject() },
             LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         usbCard.addView(row)
-        driveText = text("", 13f, SILVER).apply { setTextIsSelectable(true) }
+        driveText = text("", 13f, p.muted).apply { setTextIsSelectable(true) }
         usbCard.addView(driveText)
         deviceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = showDriveInfo()
@@ -274,10 +307,10 @@ class MainActivity : Activity() {
         root.addView(actionGroup)
 
         flashCard = card(root, R.string.iso_image)
-        isoText = text(getString(R.string.no_iso), 13f, SILVER).apply { setTextIsSelectable(true) }
+        isoText = text(getString(R.string.no_iso), 13f, p.muted).apply { setTextIsSelectable(true) }
         flashCard.addView(isoText)
-        flashCard.addView(button(R.string.select_iso, PRIMARY) { pickIso() })
-        flashCard.addView(text(getString(R.string.write_mode), 12f, SILVER))
+        flashCard.addView(button(R.string.select_iso, p.primary) { pickIso() })
+        flashCard.addView(text(getString(R.string.write_mode), 12f, p.muted))
         modeSpinner = spinner(
             listOf(getString(R.string.mode_auto), getString(R.string.mode_dd), getString(R.string.mode_windows))
         )
@@ -291,16 +324,16 @@ class MainActivity : Activity() {
         toolSpinner = spinner(listOf(R.string.tool_format, R.string.tool_clean, R.string.tool_scan, R.string.tool_capacity)
             .map { getString(it) })
         formatCard.addView(toolSpinner)
-        toolHint = text("", 12f, SILVER)
+        toolHint = text("", 12f, p.muted)
         formatCard.addView(toolHint)
 
         partitionBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val rowList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         partitionBox.addView(rowList)
         val edit = LinearLayout(this)
-        edit.addView(button(R.string.add_partition, CARD_BUTTON) { addRow(rowList) },
+        edit.addView(button(R.string.add_partition, p.button) { addRow(rowList) },
             LinearLayout.LayoutParams(0, -2, 1f))
-        edit.addView(button(R.string.remove_partition, CARD_BUTTON) { removeRow(rowList) },
+        edit.addView(button(R.string.remove_partition, p.button) { removeRow(rowList) },
             LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         partitionBox.addView(edit)
         formatCard.addView(partitionBox)
@@ -309,23 +342,23 @@ class MainActivity : Activity() {
         formatCard.addView(fullCheck)
 
         optionsCard = card(root, R.string.options)
-        optionsCard.addView(text(getString(R.string.scheme), 12f, SILVER))
+        optionsCard.addView(text(getString(R.string.scheme), 12f, p.muted))
         schemeSpinner = spinner(listOf(getString(R.string.scheme_mbr), getString(R.string.scheme_gpt)))
         optionsCard.addView(schemeSpinner)
-        val labelTitle = text(getString(R.string.volume_label), 12f, SILVER)
+        val labelTitle = text(getString(R.string.volume_label), 12f, p.muted)
         optionsCard.addView(labelTitle)
         labelEdit = labelField("BOOTRIX")
         optionsCard.addView(labelEdit)
         labelViews = listOf(labelTitle, labelEdit)
 
-        stepHint = text("", 13f, CYAN)
+        stepHint = text("", 13f, p.accent)
         root.addView(stepHint)
-        start = button(R.string.start, PRIMARY) { if (FlashState.running) cancelJob() else begin() }
+        start = button(R.string.start, p.primary) { if (FlashState.running) cancelJob() else begin() }
         root.addView(start, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(16) })
-        status = text("", 14f, CYAN)
+        status = text("", 14f, p.accent)
         root.addView(status)
-        root.addView(button(R.string.copy_log, CARD_BUTTON) { copyLog() })
-        logView = text("", 11f, SILVER).apply { typeface = Typeface.MONOSPACE }
+        root.addView(button(R.string.copy_log, p.button) { copyLog() })
+        logView = text("", 11f, p.muted).apply { typeface = Typeface.MONOSPACE }
         root.addView(logView)
 
         actionGroup.setOnCheckedChangeListener { _, _ -> updateSections() }
@@ -344,12 +377,12 @@ class MainActivity : Activity() {
             .filter { it !== start && it !== status && it !== logView && it !== stepHint }
 
         mainScroll = ScrollView(this).apply {
-            setBackgroundColor(NAVY)
+            setBackgroundColor(p.bg)
             addView(root, ViewGroup.LayoutParams(-1, -2))
         }
         workPanel = buildWorkPanel()
         setContentView(FrameLayout(this).apply {
-            setBackgroundColor(NAVY)
+            setBackgroundColor(p.bg)
             addView(mainScroll, ViewGroup.LayoutParams(-1, -1))
             addView(workPanel, ViewGroup.LayoutParams(-1, -1))
         })
@@ -363,8 +396,8 @@ class MainActivity : Activity() {
     /** "YawStar" in white, "Bootrix" in the primary colour. */
     private fun appTitle(): TextView {
         val title = SpannableString("YawStar Bootrix")
-        title.setSpan(ForegroundColorSpan(Color.WHITE), 0, 7, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        return text(title, 30f, PRIMARY).apply { typeface = Typeface.DEFAULT_BOLD }
+        title.setSpan(ForegroundColorSpan(p.text), 0, 7, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return text(title, 30f, p.primary).apply { typeface = Typeface.DEFAULT_BOLD }
     }
 
     /** Full screen shown while a job runs: step, bar, amounts and Cancel. */
@@ -378,34 +411,35 @@ class MainActivity : Activity() {
         // Slightly wider than the rest, to line up with the main screen.
         fun edge(top: Int) = space(top).apply { leftMargin = -dp(4); rightMargin = -dp(4) }
         panel.addView(appTitle(), edge(0))
-        workDrive = text("", 15f, Color.WHITE).apply {
-            background = rounded(Color.parseColor("#3A4275"), 12)
+        workDrive = text("", 15f, p.text).apply {
+            background = rounded(p.banner, 12)
             setPadding(dp(20), dp(12), dp(16), dp(12))
             minHeight = dp(46)
             gravity = Gravity.CENTER_VERTICAL
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_usb_stick, 0, 0, 0)
             compoundDrawablePadding = dp(14)
+            compoundDrawableTintList = ColorStateList.valueOf(p.text)
         }
         panel.addView(workDrive, edge(8))
         panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
 
-        workTitle = line(24f, Color.WHITE)
-        workStep = line(14f, SILVER)
-        workBar = SlimProgressBar(this)
-        workAmount = line(14f, Color.WHITE)
-        workSpeed = line(13f, CYAN)
+        workTitle = line(24f, p.text)
+        workStep = line(14f, p.muted)
+        workBar = SlimProgressBar(this, p)
+        workAmount = line(14f, p.text)
+        workSpeed = line(13f, p.accent)
         panel.addView(workTitle)
         panel.addView(workStep, space(4))
         panel.addView(workBar, space(14))
         panel.addView(workAmount, space(8))
         panel.addView(workSpeed)
-        val warning = line(13f, Color.parseColor("#FCA5A5")).apply { text = getString(R.string.keep_still) }
+        val warning = line(13f, p.danger).apply { text = getString(R.string.keep_still) }
         panel.addView(warning, space(12))
 
-        workButton = button(R.string.cancel, NAVY) {
+        workButton = button(R.string.cancel, p.bg) {
             if (FlashState.stage == VERIFYING) skipVerification() else cancelJob()
         }.apply {
-            background = pressable(rounded(NAVY, 24).apply { setStroke(dp(1), SILVER) })
+            background = pressable(rounded(p.bg, 24).apply { setStroke(dp(1), p.muted) })
             setPadding(dp(32), 0, dp(32), 0)
         }
         panel.addView(workButton, LinearLayout.LayoutParams(-2, dp(48)).apply {
@@ -413,7 +447,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
         })
         panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
-        workLog = text("", 11f, SILVER).apply {
+        workLog = text("", 11f, p.muted).apply {
             typeface = Typeface.MONOSPACE
             maxLines = 4
         }
@@ -422,7 +456,7 @@ class MainActivity : Activity() {
         // Scrolls on small or landscape screens.
         return ScrollView(this).apply {
             isFillViewport = true
-            setBackgroundColor(NAVY)
+            setBackgroundColor(p.bg)
             visibility = View.GONE
             addView(panel, ViewGroup.LayoutParams(-1, -1))
         }
@@ -439,7 +473,7 @@ class MainActivity : Activity() {
         }
         val card = SpannableString("${FlashState.driveName}   ●  ${getString(R.string.working)}")
         card.setSpan(
-            ForegroundColorSpan(Color.parseColor("#A8C7FA")), FlashState.driveName.length, card.length,
+            ForegroundColorSpan(p.accent), FlashState.driveName.length, card.length,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         workDrive.text = card
@@ -470,7 +504,7 @@ class MainActivity : Activity() {
         workAmount.text = if (total > 0) "${formatSize(done)} / ${formatSize(total)}  •  ${FlashState.percent}%"
         else "${FlashState.percent}%"
         workSpeed.text = FlashState.stalled.ifEmpty { FlashState.speed }
-        workSpeed.setTextColor(if (FlashState.stalled.isEmpty()) CYAN else Color.parseColor("#FBBF24"))
+        workSpeed.setTextColor(if (FlashState.stalled.isEmpty()) p.accent else p.warn)
         workLog.text = FlashState.logText().lines().takeLast(4).joinToString("\n")
     }
 
@@ -506,7 +540,7 @@ class MainActivity : Activity() {
 
     private fun labelField(value: String) = EditText(this).apply {
         setText(value)
-        setTextColor(Color.WHITE)
+        setTextColor(p.text)
         isSingleLine = true
         filters = arrayOf(InputFilter.LengthFilter(11))
     }
@@ -514,11 +548,11 @@ class MainActivity : Activity() {
     private fun addRow(list: LinearLayout) {
         if (rows.size >= 4) return toast(getString(R.string.max_partitions))
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val title = text("", 13f, Color.WHITE).apply { typeface = Typeface.DEFAULT_BOLD }
+        val title = text("", 13f, p.text).apply { typeface = Typeface.DEFAULT_BOLD }
         val size = EditText(this).apply {
             hint = getString(R.string.size_hint)
-            setTextColor(Color.WHITE)
-            setHintTextColor(SILVER)
+            setTextColor(p.text)
+            setHintTextColor(p.muted)
             textSize = 14f
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         }
@@ -581,7 +615,7 @@ class MainActivity : Activity() {
         if (result != null && !FlashState.running) {
             FlashState.result = null
             sheet?.dismiss()
-            sheet = ReadySheet.show(this, result) { eject() }
+            sheet = ReadySheet.show(this, p, result) { eject() }
         }
         val failure = FlashState.failure
         if (failure != null && !FlashState.running) {
@@ -793,7 +827,7 @@ class MainActivity : Activity() {
         val detail = if (task != Task.FLASH) null else {
             getString(R.string.erase_writes, isoName, formatSize(isoSize))
         }
-        warning = EraseDialog.show(this, title, action, drive, detail) { launch(device) }
+        warning = EraseDialog.show(this, p, title, action, drive, detail) { launch(device) }
     }
 
     private fun launch(device: UsbDevice) {
@@ -833,4 +867,3 @@ class MainActivity : Activity() {
     }
 }
 
-private val CARD_BUTTON = Color.parseColor("#313A5C")

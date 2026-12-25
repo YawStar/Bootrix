@@ -26,13 +26,13 @@ object ReadySheet {
         "MSI" to "F11", "Samsung" to "Esc or F10", "Toshiba" to "F12", "Intel Mac" to "hold Option (Alt)"
     )
 
-    fun show(activity: Activity, result: FlashResult, onEject: () -> Unit): Dialog {
+    fun show(activity: Activity, p: Palette, result: FlashResult, onEject: () -> Unit): Dialog {
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
-        val white = Color.WHITE
-        val silver = Color.parseColor("#C0C7D1")
-        val primary = Color.parseColor("#6366F1")
-        val cyan = Color.parseColor("#22D3EE")
+        val white = p.text
+        val silver = p.muted
+        val primary = p.primary
+        val cyan = p.accent
 
         fun shape(color: Int, radius: Int) = GradientDrawable().apply {
             setColor(color)
@@ -46,7 +46,7 @@ object ReadySheet {
         fun pill(label: String, color: Int, onClick: () -> Unit) = Button(activity).apply {
             text = label
             isAllCaps = false
-            setTextColor(white)
+            setTextColor(p.on(color))
             stateListAnimator = null
             setPadding(dp(24), 0, dp(24), 0)
             background = RippleDrawable(ColorStateList.valueOf(0x6EFFFFFF), shape(color, 24), null)
@@ -71,12 +71,13 @@ object ReadySheet {
             text(activity.getString(R.string.ready_written, result.isoName), 14f, silver),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
         )
-        if (result.verifySkipped) body.addView(text(activity.getString(R.string.ready_unverified), 13f, Color.parseColor("#FBBF24")))
+        if (result.verifySkipped) body.addView(text(activity.getString(R.string.ready_unverified), 13f, p.warn))
 
         fun step(number: Int, label: String, extra: Button? = null) {
             val row = LinearLayout(activity)
             val badge = text(number.toString(), 14f).apply {
                 gravity = Gravity.CENTER
+                setTextColor(p.on(primary))
                 background = shape(primary, 16)
             }
             row.addView(badge, LinearLayout.LayoutParams(dp(30), dp(30)))
@@ -88,7 +89,7 @@ object ReadySheet {
         }
 
         lateinit var keys: Button
-        keys = pill(activity.getString(R.string.choose_brand), Color.parseColor("#313A5C")) {
+        keys = pill(activity.getString(R.string.choose_brand), p.button) {
             AlertDialog.Builder(activity)
                 .setTitle(R.string.choose_brand)
                 .setItems(bootKeys.map { "${it.first}  —  ${it.second}" }.toTypedArray()) { _, i ->
@@ -96,7 +97,7 @@ object ReadySheet {
                 }
                 .show()
         }
-        step(1, activity.getString(R.string.next_eject), pill(activity.getString(R.string.eject), Color.parseColor("#313A5C"), onEject))
+        step(1, activity.getString(R.string.next_eject), pill(activity.getString(R.string.eject), p.button, onEject))
         step(2, activity.getString(R.string.next_plug))
         step(3, activity.getString(R.string.next_key), keys)
         step(4, activity.getString(if (result.uefiOnly) R.string.next_choose_uefi else R.string.next_choose))
@@ -107,7 +108,7 @@ object ReadySheet {
 
         val scroll = ScrollView(activity).apply {
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1F2640"))
+                setColor(p.card)
                 val r = dp(24).toFloat()
                 cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
             }

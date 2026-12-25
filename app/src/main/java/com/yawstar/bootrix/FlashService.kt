@@ -73,6 +73,8 @@ class UriSource(private val pfd: ParcelFileDescriptor) : RandomSource, Closeable
 }
 
 class FlashService : Service(), Progress {
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.localized(base))
+
     private var lastStage = ""
     private var lastPercent = -1
 

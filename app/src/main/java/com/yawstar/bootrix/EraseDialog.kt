@@ -18,12 +18,12 @@ import android.widget.TextView
 
 /** Last warning before a drive is erased. The action stays disabled until the box is ticked. */
 object EraseDialog {
-    fun show(activity: Activity, title: Int, action: Int, drive: String, detail: String?, onConfirm: () -> Unit): Dialog {
+    fun show(activity: Activity, p: Palette, title: Int, action: Int, drive: String, detail: String?, onConfirm: () -> Unit): Dialog {
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
-        val silver = Color.parseColor("#C0C7D1")
-        val danger = Color.parseColor("#F87171")
-        val cyan = Color.parseColor("#22D3EE")
+        val silver = p.muted
+        val danger = p.danger
+        val cyan = p.accent
         val muted = Color.parseColor("#6B7280")
 
         fun text(s: CharSequence, size: Float, color: Int) = TextView(activity).apply {
@@ -37,7 +37,7 @@ object EraseDialog {
             textSize = 15f
             stateListAnimator = null
             setPadding(dp(16), 0, dp(16), 0)
-            background = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), null,
+            background = RippleDrawable(ColorStateList.valueOf(p.button), null,
                 GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(24).toFloat() })
             setOnClickListener { onClick() }
         }
@@ -52,18 +52,18 @@ object EraseDialog {
             body.addView(view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
 
         add(text("⚠", 36f, danger).apply { gravity = Gravity.CENTER }, 0)
-        add(text(activity.getString(title), 22f, Color.WHITE).apply {
+        add(text(activity.getString(title), 22f, p.text).apply {
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
         }, 8)
         add(text(drive, 15f, cyan), 18)
-        if (detail != null) add(text(detail, 14f, Color.WHITE), 8)
+        if (detail != null) add(text(detail, 14f, p.text), 8)
         add(text(activity.getString(R.string.erase_warning), 14f, silver), 12)
 
         val understood = CheckBox(activity).apply {
             setText(R.string.erase_understand)
             textSize = 14f
-            setTextColor(Color.WHITE)
+            setTextColor(p.text)
             buttonTintList = ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(cyan, silver)
             )
@@ -86,7 +86,7 @@ object EraseDialog {
 
         val scroll = ScrollView(activity).apply {
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#252D4A"))
+                setColor(p.card)
                 cornerRadius = dp(24).toFloat()
             }
             addView(body)
