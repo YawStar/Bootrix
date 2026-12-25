@@ -31,4 +31,6 @@
     <string name="done">ပြီးပါပြီ။ USB ဖြုတ်နိုင်ပါပြီ။</string>
     <string name="cancelled">ရပ်လိုက်ပါပြီ</string>
     <string name="failed">မအောင်မြင်ပါ: %1$s</string>
+    <string name="keep_going">ဆက်လုပ်မည်</string>
+    <string name="stop">ရပ်မည်</string>
 </resources>

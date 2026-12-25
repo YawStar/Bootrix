@@ -77,7 +77,8 @@ class ExFatVolume(private val dev: BlockDevice, private val part: Partition, lab
             progress?.checkCancel()
             val n = minOf(src.size - pos, buf.size.toLong()).toInt()
             src.read(pos, buf, 0, n)
-            val padded = (n + 511) / 512 * 512
+            // Only the last piece is short; fill its cluster so the next file follows on.
+            val padded = minOf(alignUp(n.toLong(), clusterBytes.toLong()), buf.size.toLong()).toInt()
             buf.fill(0, n, padded)
             dev.write(at, buf, 0, padded / 512)
             at += padded / 512

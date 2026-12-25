@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.os.SystemClock
 import com.yawstar.bootrix.core.BootrixException
 import com.yawstar.bootrix.core.CancelledException
 import com.yawstar.bootrix.core.Flasher
@@ -114,15 +115,29 @@ class FlashService : Service(), Progress {
         }
     }
 
+    private var stageStart = 0L
+    private var lastShown = 0L
+
     override fun update(stage: String, done: Long, total: Long) {
+        val now = SystemClock.elapsedRealtime()
+        if (stage != lastStage) stageStart = now
         val p = if (total > 0) (done * 100 / total).toInt() else 0
-        if (p == lastPercent && stage == lastStage) return
+        if (stage == lastStage && p == lastPercent && now - lastShown < 1000) return
         lastPercent = p
         lastStage = stage
-        FlashState.stage = stage
+        lastShown = now
+
+        var text = stage
+        val seconds = (now - stageStart) / 1000.0
+        if (seconds > 3 && done > 0 && total > 10_000_000) {
+            val rate = done / seconds
+            val left = ((total - done) / rate).toLong()
+            text += "  %.1f MB/s  •  %d:%02d".format(rate / 1e6, left / 60, left % 60)
+        }
+        FlashState.stage = text
         FlashState.percent = p
         FlashState.changed()
-        manager().notify(1, notification(stage, p, true))
+        manager().notify(1, notification("$text  $p%", p, true))
     }
 
     override fun log(message: String) = FlashState.log(message)

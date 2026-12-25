@@ -27,6 +27,18 @@ object WimSplitter {
         var bytes = 0L
     }
 
+    /** Joins ranges that follow each other in the same source. */
+    private fun merge(list: List<Pair<RandomSource, Pair<Long, Long>>>): List<Pair<RandomSource, Pair<Long, Long>>> {
+        val out = ArrayList<Pair<RandomSource, Pair<Long, Long>>>()
+        for (item in list) {
+            val last = out.lastOrNull()
+            if (last != null && last.first === item.first && last.second.first + last.second.second == item.second.first)
+                out[out.size - 1] = last.first to (last.second.first to last.second.second + item.second.second)
+            else out.add(item)
+        }
+        return out
+    }
+
     private class Segments(private val list: List<Pair<RandomSource, Pair<Long, Long>>>) : RandomSource {
         override val size = list.sumOf { it.second.second }
         override fun read(pos: Long, buf: ByteArray, off: Int, len: Int) {
@@ -108,7 +120,7 @@ object WimSplitter {
             val b = bootSize
             if (b != null) putRes(h, 96, b.size, b.flags, bootOffset, b.original) else h.fill(0, 96, 120)
             h.fill(0, 124, 148)                      // drop integrity table
-            Segments(segments)
+            Segments(merge(segments))
         }
     }
 }

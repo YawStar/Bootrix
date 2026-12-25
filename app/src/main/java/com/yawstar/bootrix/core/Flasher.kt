@@ -32,6 +32,13 @@ object Flasher {
     }
 
     fun flash(iso: RandomSource, dev: BlockDevice, options: FlashOptions, progress: Progress) {
+        AsyncBlockDevice(dev).use {
+            flashTo(iso, it, options, progress)
+            it.flush()
+        }
+    }
+
+    private fun flashTo(iso: RandomSource, dev: BlockDevice, options: FlashOptions, progress: Progress) {
         val info = inspect(iso)
         val mode = when (options.mode) {
             WriteMode.AUTO -> if (info.isWindows) WriteMode.WINDOWS else WriteMode.DD
@@ -86,6 +93,13 @@ object Flasher {
 
     /** Partition + empty filesystem. */
     fun format(dev: BlockDevice, type: FileSystemType, scheme: PartitionScheme, label: String, progress: Progress) {
+        AsyncBlockDevice(dev).use {
+            formatTo(it, type, scheme, label, progress)
+            it.flush()
+        }
+    }
+
+    private fun formatTo(dev: BlockDevice, type: FileSystemType, scheme: PartitionScheme, label: String, progress: Progress) {
         progress.update("Formatting", 0, 1)
         val part = Partitioner.create(dev, scheme, type, false, null)
         when (type) {

@@ -6,6 +6,7 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.os.Build
 import com.yawstar.bootrix.core.BlockDevice
 import com.yawstar.bootrix.core.BootrixException
 import java.io.Closeable
@@ -27,10 +28,12 @@ class UsbBlockDevice private constructor(
     var model = ""
         private set
     private var tag = 0
+    // Android 9+ accepts large bulk transfers; drop to 16 KiB after any failure.
+    private var chunk = if (Build.VERSION.SDK_INT >= 28) MAX_BLOCKS * 512 else SMALL_CHUNK
 
     companion object {
-        private const val CHUNK = 16384
-        private const val MAX_BLOCKS = 128
+        private const val SMALL_CHUNK = 16384
+        private const val MAX_BLOCKS = 240 // 120 KiB, the usual limit for USB 2 sticks
         private const val TIMEOUT = 20000
 
         fun storageInterface(d: UsbDevice): UsbInterface? =
@@ -161,7 +164,7 @@ class UsbBlockDevice private constructor(
         var done = 0
         val ep = if (read) input else output
         while (done < length) {
-            val n = conn.bulkTransfer(ep, data, offset + done, minOf(CHUNK, length - done), TIMEOUT)
+            val n = conn.bulkTransfer(ep, data, offset + done, minOf(chunk, length - done), TIMEOUT)
             if (n <= 0) {
                 clearHalt(ep)
                 break
@@ -200,6 +203,7 @@ class UsbBlockDevice private constructor(
     }
 
     private fun fail(message: String): Nothing {
+        chunk = SMALL_CHUNK
         // Bulk-Only reset recovery.
         conn.controlTransfer(0x21, 0xFF, 0, iface.id, null, 0, 2000)
         clearHalt(input)

@@ -32,4 +32,6 @@
     <string name="done">Done. You can unplug the drive.</string>
     <string name="cancelled">Cancelled</string>
     <string name="failed">Failed: %1$s</string>
+    <string name="keep_going">Continue</string>
+    <string name="stop">Stop</string>
 </resources>

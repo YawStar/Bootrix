@@ -375,8 +375,8 @@ class MainActivity : Activity() {
     private fun cancelJob() {
         AlertDialog.Builder(this)
             .setMessage(R.string.cancel_message)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.cancel) { _, _ -> FlashState.cancel = true }
+            .setNegativeButton(R.string.keep_going, null)
+            .setPositiveButton(R.string.stop) { _, _ -> FlashState.cancel = true }
             .show()
     }
 }
