@@ -58,6 +58,7 @@ object Flasher {
     private fun writeRaw(iso: RandomSource, dev: BlockDevice, verify: Boolean, progress: Progress) {
         if (dev.blockSize != 512) throw BootrixException("Only 512-byte sector drives are supported")
         if (iso.size > dev.blockCount * 512) throw BootrixException("The ISO is larger than the drive")
+        progress.log("Raw (DD) copy: written sector by sector, so no file names are listed")
         DriveCheck.run(dev, progress)
         // Remove a leftover backup GPT at the end of the drive.
         dev.zero(dev.blockCount - 2048, 2048)

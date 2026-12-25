@@ -1,6 +1,17 @@
 package com.yawstar.bootrix
 
 import android.app.Activity
+import org.json.JSONObject
+import java.net.URL
+import java.net.HttpURLConnection
+import android.widget.Toast
+import android.widget.ImageView
+import android.provider.Settings as PowerSettings
+import android.os.PowerManager
+import android.net.Uri
+import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.app.AlertDialog
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
@@ -21,6 +32,9 @@ private const val HOME = 0
 private const val MODE = 1
 private const val THEME = 2
 private const val LANGUAGE = 3
+private const val ABOUT = 4
+private const val GUIDE = 5
+private const val LICENSE = 6
 
 /** Settings with three sub pages: display mode, app theme and language. */
 class SettingsActivity : Activity() {
@@ -43,7 +57,16 @@ class SettingsActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (page == HOME) finish() else open(HOME)
+        when (page) {
+            HOME -> finish()
+            GUIDE, LICENSE -> open(ABOUT)
+            else -> open(HOME)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (page == HOME) show() // the battery setting may have changed outside
     }
 
     private fun open(target: Int) {
@@ -89,6 +112,9 @@ class SettingsActivity : Activity() {
             MODE -> R.string.display_mode
             THEME -> R.string.app_theme
             LANGUAGE -> R.string.language
+            ABOUT -> R.string.about
+            GUIDE -> R.string.guide
+            LICENSE -> R.string.license
             else -> R.string.settings
         }
         bar.addView(text(getString(title), 22f, p.text).apply { typeface = Typeface.DEFAULT_BOLD })
@@ -101,10 +127,19 @@ class SettingsActivity : Activity() {
                 entry(body, R.string.display_mode, modeNames()[Settings.mode(this)]) { open(MODE) }
                 entry(body, R.string.app_theme, THEMES[Settings.theme(this)].name) { open(THEME) }
                 entry(body, R.string.language, languageNames()[Settings.language(this)]) { open(LANGUAGE) }
+                section(body, R.string.advanced)
+                val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+                entry(body, R.string.battery, getString(if (exempt) R.string.battery_off else R.string.battery_on),
+                    R.drawable.ic_battery) { battery(exempt) }
+                section(body, R.string.about)
+                entry(body, R.string.about, "v${version()}", R.drawable.ic_info) { open(ABOUT) }
             }
             MODE -> choices(body, modeNames(), Settings.mode(this), "mode")
             LANGUAGE -> choices(body, languageNames(), Settings.language(this), "language")
             THEME -> themeGrid(body)
+            ABOUT -> about(body)
+            GUIDE -> paragraph(body, getString(R.string.guide_text))
+            LICENSE -> paragraph(body, resources.openRawResource(R.raw.license).bufferedReader().use { it.readText() })
         }
 
         setContentView(ScrollView(this).apply {
@@ -117,7 +152,7 @@ class SettingsActivity : Activity() {
         body.addView(text(getString(title), 14f, p.accent).apply { setPadding(dp(24), dp(20), dp(24), dp(4)) })
     }
 
-    private fun entry(body: LinearLayout, title: Int, value: String, onClick: () -> Unit) {
+    private fun entry(body: LinearLayout, title: Int, value: String, icon: Int = 0, onClick: () -> Unit) {
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(24), dp(14), dp(24), dp(14))
@@ -125,10 +160,109 @@ class SettingsActivity : Activity() {
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(text(getString(title), 17f, p.text))
         column.addView(text(value, 14f, p.muted))
+        if (icon != 0) {
+            val image = ImageView(this).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(p.muted)
+            }
+            row.addView(image, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(20) })
+        }
         row.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(text("›", 24f, p.muted))
         tappable(row, onClick)
         body.addView(row)
+    }
+
+    private fun version() = packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+
+    private fun about(body: LinearLayout) {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        @Suppress("DEPRECATION")
+        val build = info.versionCode
+        val published = Links.REPO.isNotEmpty()
+        val source = "https://github.com/${Links.REPO}"
+        section(body, R.string.about)
+        entry(body, R.string.version, "${version()} (build $build)", R.drawable.ic_info) {}
+        entry(body, R.string.check_updates, getString(if (published) R.string.check_updates_hint else R.string.not_published),
+            R.drawable.ic_update) { if (published) checkUpdates() else toast(getString(R.string.not_published)) }
+        entry(body, R.string.source_code, if (published) source else getString(R.string.not_published),
+            R.drawable.ic_code) { if (published) browse(source) else toast(getString(R.string.not_published)) }
+        entry(body, R.string.donate, Links.DONATE, R.drawable.ic_heart) { browse(Links.DONATE) }
+        entry(body, R.string.telegram, Links.TELEGRAM, R.drawable.ic_send) { browse(Links.TELEGRAM) }
+        entry(body, R.string.license, "MIT License", R.drawable.ic_license) { open(LICENSE) }
+        section(body, R.string.help)
+        entry(body, R.string.guide, getString(R.string.guide_hint), R.drawable.ic_guide) { open(GUIDE) }
+    }
+
+    private fun paragraph(body: LinearLayout, content: String) {
+        body.addView(text(content, 15f, p.text).apply {
+            setPadding(dp(24), dp(12), dp(24), dp(12))
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextIsSelectable(true)
+        })
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    private fun browse(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            toast(url)
+        }
+    }
+
+    /** Asks Android to leave the app running; if already exempt, opens the list to undo it. */
+    private fun battery(exempt: Boolean) {
+        val list = Intent(PowerSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        val ask = Intent(PowerSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+        try {
+            startActivity(if (exempt) list else ask)
+        } catch (e: ActivityNotFoundException) {
+            runCatching { startActivity(list) }
+        }
+    }
+
+    private fun checkUpdates() {
+        toast(getString(R.string.checking_updates))
+        Thread {
+            val latest = runCatching {
+                val connection = URL("https://api.github.com/repos/${Links.REPO}/releases/latest")
+                    .openConnection() as HttpURLConnection
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 10_000
+                try {
+                    val json = connection.inputStream.bufferedReader().use { it.readText() }
+                    JSONObject(json).getString("tag_name").removePrefix("v")
+                } finally {
+                    connection.disconnect()
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                latest.onSuccess {
+                    if (newer(it, version())) {
+                        AlertDialog.Builder(this)
+                            .setMessage(getString(R.string.update_found, it))
+                            .setNegativeButton(R.string.close, null)
+                            .setPositiveButton(R.string.open_page) { _, _ ->
+                                browse("https://github.com/${Links.REPO}/releases/latest")
+                            }
+                            .show()
+                    } else toast(getString(R.string.up_to_date))
+                }.onFailure { toast(getString(R.string.update_failed)) }
+            }
+        }.start()
+    }
+
+    private fun newer(a: String, b: String): Boolean {
+        val x = a.split('.').map { it.toIntOrNull() ?: 0 }
+        val y = b.split('.').map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
+            if (d != 0) return d > 0
+        }
+        return false
     }
 
     private fun choices(body: LinearLayout, names: List<String>, selected: Int, key: String) {

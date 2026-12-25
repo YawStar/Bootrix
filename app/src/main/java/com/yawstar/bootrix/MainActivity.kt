@@ -831,6 +831,19 @@ class MainActivity : Activity() {
             Task.CLEAN -> R.string.erase_title_clean to R.string.erase_action_clean
             else -> R.string.erase_title_capacity to R.string.erase_action_capacity
         }
+        val capacity = driveSizes[device.deviceName]
+        if (task == Task.FLASH && capacity != null) {
+            // Windows copies need some room for the file system on top of the files.
+            val needed = isoSize + if (windowsMode()) 200_000_000L else 0L
+            if (needed > capacity) {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.small_title)
+                    .setMessage(getString(R.string.small_message, formatSize(capacity), formatSize(needed)))
+                    .setPositiveButton(R.string.close, null)
+                    .show()
+                return
+            }
+        }
         val drive = deviceSpinner.selectedItem.toString() +
             (driveSizes[device.deviceName]?.let { "  ·  ${formatSize(it)}" } ?: "")
         val detail = if (task != Task.FLASH) null else {
