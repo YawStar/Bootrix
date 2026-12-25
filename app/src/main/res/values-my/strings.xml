@@ -25,9 +25,6 @@
     <string name="cancel">ရပ်မည်</string>
     <string name="cancel_message">ရပ်မလား။ ပြန်မရေးမချင်း USB ကို သုံး၍ရမည် မဟုတ်ပါ။</string>
     <string name="permission_denied">USB ခွင့်ပြုချက် မရပါ</string>
-    <string name="erase_title">USB ကို ဖျက်မည်လား</string>
-    <string name="erase_message">%1$s ပေါ်ရှိ data အားလုံး အပြီးပျက်ပါမည်။</string>
-    <string name="erase">ဖျက်ပြီး ဆက်လုပ်မည်</string>
     <string name="done">ပြီးပါပြီ။ USB ဖြုတ်နိုင်ပါပြီ။</string>
     <string name="cancelled">ရပ်လိုက်ပါပြီ</string>
     <string name="failed">မအောင်မြင်ပါ: %1$s</string>
@@ -103,4 +100,15 @@
     <string name="next_choose_uefi">Boot menu မှ USB ၏ “UEFI” စာကြောင်းကို ရွေးပါ။</string>
     <string name="choose_brand">PC အမှတ်တံဆိပ် ရွေးပါ ▾</string>
     <string name="done_button">ပြီးပြီ</string>
+    <string name="erase_title_flash">USB ကို ဖျက်ပြီး ISO ရေးမလား။</string>
+    <string name="erase_title_format">USB ကို ဖျက်ပြီး format ချမလား။</string>
+    <string name="erase_title_clean">USB ကို ရှင်းလင်းမလား။</string>
+    <string name="erase_title_capacity">USB ကို ဖျက်ပြီး capacity စမ်းမလား။</string>
+    <string name="erase_action_flash">ဖျက်ပြီး ရေးမည်</string>
+    <string name="erase_action_format">ဖျက်ပြီး format ချမည်</string>
+    <string name="erase_action_clean">ဖျက်ပြီး ရှင်းမည်</string>
+    <string name="erase_action_capacity">ဖျက်ပြီး စမ်းမည်</string>
+    <string name="erase_writes">%1$s (%2$s) ကို ရေးပါမည်။</string>
+    <string name="erase_warning">ရွေးထားသော USB ထဲက partition နှင့် file အားလုံး အပါအဝင် data အကုန် ပျက်သွားပါမည်။ USB မှန်မမှန် သေချာစစ်ပါ။ ပြန်ယူ၍ မရပါ။</string>
+    <string name="erase_understand">USB တစ်ခုလုံး ပျက်သွားမည်ကို နားလည်ပါသည်</string>
 </resources>

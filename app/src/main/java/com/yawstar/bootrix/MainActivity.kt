@@ -111,7 +111,10 @@ class MainActivity : Activity() {
     private lateinit var workLog: TextView
     private lateinit var workButton: Button
     private var isoName = ""
+    private var isoSize = 0L
     private var sheet: Dialog? = null
+    private var warning: Dialog? = null
+    private val driveSizes = HashMap<String, Long>()
     private lateinit var status: TextView
     private lateinit var logView: TextView
 
@@ -131,6 +134,8 @@ class MainActivity : Activity() {
                     val present = usb.deviceList.keys
                     ejected.retainAll(present)
                     asked.retainAll(present)
+                    driveSizes.keys.retainAll(present)
+                    warning?.dismiss() // the drive it names may be gone
                 }
                 refreshDevices()
             }
@@ -176,6 +181,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(receiver)
+        warning?.dismiss()
         sheet?.dismiss()
         super.onDestroy()
     }
@@ -654,6 +660,7 @@ class MainActivity : Activity() {
                     if (FlashState.running) return@Thread
                     UsbBlockDevice.open(usb, device).use { dev ->
                         val bytes = dev.blockCount * dev.blockSize
+                        runOnUiThread { driveSizes[name] = bytes }
                         val lines = arrayListOf(
                             "Model: ${dev.model}  (rev ${dev.revision})",
                             "Capacity: ${formatSize(bytes)}  (%.2f GiB)".format(bytes / 1073741824.0),
@@ -740,11 +747,15 @@ class MainActivity : Activity() {
         applyState()
         isoText.text = getString(R.string.checking, name)
         Thread {
-            val result = runCatching { UriSource.open(this, uri).use { Flasher.inspect(it) to IsoDetails.describe(it) } }
+            var size = 0L
+            val result = runCatching {
+                UriSource.open(this, uri).use { size = it.size; Flasher.inspect(it) to IsoDetails.describe(it) }
+            }
             runOnUiThread {
                 if (isoUri != uri) return@runOnUiThread
                 result.onSuccess { (info, details) ->
                     isoInfo = info
+                    isoSize = size
                     isoText.text = "$name\n\n" + details.joinToString("\n")
                     updateChecks()
                 }.onFailure {
@@ -768,13 +779,21 @@ class MainActivity : Activity() {
 
     private fun confirm() {
         val device = selectedDevice() ?: return
-        if (selectedTask() == Task.SCAN) return launch(device) // read only
-        AlertDialog.Builder(this)
-            .setTitle(R.string.erase_title)
-            .setMessage(getString(R.string.erase_message, deviceSpinner.selectedItem.toString()))
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.erase) { _, _ -> launch(device) }
-            .show()
+        val task = selectedTask()
+        if (task == Task.SCAN) return launch(device) // read only
+        if (FlashState.running || warning?.isShowing == true) return
+        val (title, action) = when (task) {
+            Task.FLASH -> R.string.erase_title_flash to R.string.erase_action_flash
+            Task.FORMAT -> R.string.erase_title_format to R.string.erase_action_format
+            Task.CLEAN -> R.string.erase_title_clean to R.string.erase_action_clean
+            else -> R.string.erase_title_capacity to R.string.erase_action_capacity
+        }
+        val drive = deviceSpinner.selectedItem.toString() +
+            (driveSizes[device.deviceName]?.let { "  ·  ${formatSize(it)}" } ?: "")
+        val detail = if (task != Task.FLASH) null else {
+            getString(R.string.erase_writes, isoName, formatSize(isoSize))
+        }
+        warning = EraseDialog.show(this, title, action, drive, detail) { launch(device) }
     }
 
     private fun launch(device: UsbDevice) {

@@ -26,9 +26,6 @@
     <string name="cancel">Cancel</string>
     <string name="cancel_message">Stop now? The drive will be left unusable until you write it again.</string>
     <string name="permission_denied">USB permission denied</string>
-    <string name="erase_title">Erase the drive?</string>
-    <string name="erase_message">ALL data on %1$s will be permanently deleted.</string>
-    <string name="erase">Erase and continue</string>
     <string name="done">Done. You can unplug the drive.</string>
     <string name="cancelled">Cancelled</string>
     <string name="failed">Failed: %1$s</string>
@@ -104,4 +101,15 @@
     <string name="next_choose_uefi">Choose the “UEFI” entry for the USB drive in the boot menu.</string>
     <string name="choose_brand">Choose your PC brand ▾</string>
     <string name="done_button">Done</string>
+    <string name="erase_title_flash">Erase drive and write image?</string>
+    <string name="erase_title_format">Erase and format drive?</string>
+    <string name="erase_title_clean">Clean the drive?</string>
+    <string name="erase_title_capacity">Erase and test capacity?</string>
+    <string name="erase_action_flash">Erase and write</string>
+    <string name="erase_action_format">Erase and format</string>
+    <string name="erase_action_clean">Erase and clean</string>
+    <string name="erase_action_capacity">Erase and test</string>
+    <string name="erase_writes">Writes %1$s (%2$s).</string>
+    <string name="erase_warning">This will erase ALL data on the selected USB drive, including every partition and file on it. Make sure you selected the correct drive. This action cannot be undone.</string>
+    <string name="erase_understand">I understand this erases the whole drive</string>
 </resources>
