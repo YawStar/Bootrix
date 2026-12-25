@@ -79,6 +79,30 @@ object IsoDetails {
         return out
     }
 
+    /**
+     * The system named inside the image, taken from the lines of [describe].
+     * The file name can say anything, so it is not used. Null if nothing inside names it.
+     */
+    fun systemName(details: List<String>): String? {
+        fun value(key: String) = details.firstOrNull { it.startsWith("$key: ") }?.substringAfter(": ")?.trim()
+        value("Distribution")?.substringBefore(" - ")?.takeIf { it.isNotBlank() }?.let { return it }
+
+        value("Windows version")?.let { v ->
+            val build = v.substringAfter("build ").toIntOrNull() ?: 0
+            val release = when (v.substringBefore(" build")) {
+                "10.0" -> if (build >= 22000) "11" else "10"
+                "6.3" -> "8.1"
+                "6.2" -> "8"
+                "6.1" -> "7"
+                else -> return@let
+            }
+            val server = details.any { it.startsWith("  ") && it.contains("Server", ignoreCase = true) }
+            return if (server) "Windows Server (build $build)" else "Windows $release (build $build)"
+        }
+        if ("Type: Windows installer" in details) return "Windows installer"
+        return value("Volume label")?.replace('_', ' ')
+    }
+
     /** Reads the El Torito boot catalogue. */
     private fun bootModes(record: ByteArray?, sector: (Long) -> ByteArray?): String {
         if (record == null || !String(record, 7, 23, Charsets.US_ASCII).startsWith("EL TORITO")) return "no boot record"

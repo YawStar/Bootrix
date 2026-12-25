@@ -68,7 +68,7 @@ object ReadySheet {
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) }
         )
         body.addView(
-            text(activity.getString(R.string.ready_written, result.isoName), 14f, silver),
+            text(activity.getString(R.string.ready_written, result.isoName.replace("\n", " — ")), 14f, silver),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
         )
         if (result.verifySkipped) body.addView(text(activity.getString(R.string.ready_unverified), 13f, p.warn))

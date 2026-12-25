@@ -110,6 +110,7 @@ class MainActivity : Activity() {
     private lateinit var workLog: TextView
     private lateinit var workButton: Button
     private var isoName = ""
+    private var isoSystem: String? = null
     private var isoSize = 0L
     private var sheet: Dialog? = null
     private var warning: Dialog? = null
@@ -408,6 +409,7 @@ class MainActivity : Activity() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(24))
+            clipToPadding = false // the title and cards reach slightly into the padding
         }
         // Slightly wider than the rest, to line up with the main screen.
         fun edge(top: Int) = space(top).apply { leftMargin = -dp(4); rightMargin = -dp(4) }
@@ -485,7 +487,7 @@ class MainActivity : Activity() {
         workDrive.text = card
         val writing = FlashState.task == Task.FLASH && FlashState.isoName.isNotEmpty()
         workIso.visibility = if (writing) View.VISIBLE else View.GONE
-        if (writing) workIso.text = "ISO: ${FlashState.isoName}"
+        if (writing) workIso.text = "ISO: ${FlashState.isoName}" // system name, then file name
         val stage = FlashState.stage.ifEmpty { "…" }
         val flashing = FlashState.task == Task.FLASH
         workTitle.text = getString(when (FlashState.task) {
@@ -786,6 +788,7 @@ class MainActivity : Activity() {
         }
         isoUri = uri
         isoName = name
+        isoSystem = null
         isoInfo = null
         applyState()
         isoText.text = getString(R.string.checking, name)
@@ -799,7 +802,9 @@ class MainActivity : Activity() {
                 result.onSuccess { (info, details) ->
                     isoInfo = info
                     isoSize = size
-                    isoText.text = "$name\n\n" + details.joinToString("\n")
+                    isoSystem = IsoDetails.systemName(details)
+                    val heading = isoSystem?.let { "$it\n$name" } ?: name
+                    isoText.text = "$heading\n\n" + details.joinToString("\n")
                     updateChecks()
                 }.onFailure {
                     isoUri = null
@@ -847,7 +852,8 @@ class MainActivity : Activity() {
         val drive = deviceSpinner.selectedItem.toString() +
             (driveSizes[device.deviceName]?.let { "  ·  ${formatSize(it)}" } ?: "")
         val detail = if (task != Task.FLASH) null else {
-            getString(R.string.erase_writes, isoName, formatSize(isoSize))
+            getString(R.string.erase_writes, isoSystem ?: isoName, formatSize(isoSize)) +
+                (if (isoSystem != null) "\n$isoName" else "")
         }
         warning = EraseDialog.show(this, p, title, action, drive, detail) { launch(device) }
     }
@@ -868,7 +874,8 @@ class MainActivity : Activity() {
             PartitionSpec((gb * 1e9).toLong(), FileSystemType.values()[it.type.selectedItemPosition],
                 it.label.text.toString())
         }
-        FlashState.pending = FlashJob(device, task, iso, options, partitions, fullCheck.isChecked, isoName)
+        FlashState.pending = FlashJob(device, task, iso, options, partitions, fullCheck.isChecked,
+            isoSystem?.let { "$it\n$isoName" } ?: isoName)
         startForegroundService(Intent(this, FlashService::class.java))
     }
 
