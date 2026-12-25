@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Bootrix</string>
+    <string name="app_name">YawStar Bootrix</string>
     <string name="usb_drive">USB Drive</string>
     <string name="refresh">Refresh</string>
     <string name="no_usb">No USB drive (connect with OTG)</string>

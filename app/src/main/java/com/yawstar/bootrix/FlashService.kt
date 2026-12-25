@@ -85,6 +85,7 @@ class FlashService : Service(), Progress {
         FlashState.pending = null
         FlashState.reset()
         FlashState.running = true
+        FlashState.changed() // lock the screen at once; opening the drive can take a while
         startInForeground()
 
         val wake = (getSystemService(POWER_SERVICE) as PowerManager)

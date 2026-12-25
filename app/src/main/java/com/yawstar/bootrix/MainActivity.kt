@@ -22,6 +22,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.InputFilter
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
@@ -73,6 +76,7 @@ class MainActivity : Activity() {
     private lateinit var bypass: CheckBox
     private lateinit var verify: CheckBox
     private lateinit var start: Button
+    private var lockable: List<View> = emptyList()
     private lateinit var progress: ProgressBar
     private lateinit var status: TextView
     private lateinit var logView: TextView
@@ -190,8 +194,11 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(16), dp(16), dp(24))
         }
         val version = packageManager.getPackageInfo(packageName, 0).versionName
-        root.addView(text("Bootrix", 30f, PRIMARY).apply { typeface = Typeface.DEFAULT_BOLD })
-        root.addView(text("Create. Flash. Boot.  •  v$version  •  YawStar", 13f, SILVER))
+        // "YawStar" in white, "Bootrix" in the primary colour.
+        val title = SpannableString("YawStar Bootrix")
+        title.setSpan(ForegroundColorSpan(Color.WHITE), 0, 7, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        root.addView(text(title, 30f, PRIMARY).apply { typeface = Typeface.DEFAULT_BOLD })
+        root.addView(text("Create. Flash. Boot.  •  v$version", 13f, SILVER))
 
         val usbCard = card(root, R.string.usb_drive)
         deviceSpinner = spinner(emptyList())
@@ -258,10 +265,27 @@ class MainActivity : Activity() {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
 
+        // While writing, only the Start/Cancel button stays usable.
+        lockable = (0 until root.childCount).map { root.getChildAt(it) }
+            .filter { it !== start && it !== progress && it !== status && it !== logView }
+
         setContentView(ScrollView(this).apply {
             setBackgroundColor(NAVY)
             addView(root, ViewGroup.LayoutParams(-1, -2))
         })
+    }
+
+    private fun setEnabledDeep(view: View, enabled: Boolean) {
+        view.isEnabled = enabled
+        if (view is ViewGroup) for (i in 0 until view.childCount) setEnabledDeep(view.getChildAt(i), enabled)
+    }
+
+    private fun lock(locked: Boolean) {
+        lockable.forEach {
+            setEnabledDeep(it, !locked)
+            // The title is not a control, so it is not dimmed.
+            if (it !is TextView || it is Button) it.alpha = if (locked) 0.4f else 1f
+        }
     }
 
     private fun windowsMode(): Boolean = when (modeSpinner.selectedItemPosition) {
@@ -276,6 +300,7 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
+        lock(FlashState.running)
         progress.progress = FlashState.percent
         status.text = if (FlashState.running) "${FlashState.stage}  ${FlashState.percent}%" else FlashState.stage
         logView.text = FlashState.logText().lines().takeLast(40).joinToString("\n")
@@ -320,6 +345,7 @@ class MainActivity : Activity() {
     // ---- actions ----
 
     private fun refreshDevices() {
+        if (FlashState.running && devices.isNotEmpty()) return // keep showing the drive that is being written
         devices = usb.deviceList.values.filter { UsbBlockDevice.storageInterface(it) != null }
         val names = if (devices.isEmpty()) listOf(getString(R.string.no_usb)) else devices.map {
             "${it.manufacturerName ?: "USB"} ${it.productName ?: "Storage"}"
