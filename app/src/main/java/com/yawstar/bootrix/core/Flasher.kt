@@ -89,7 +89,7 @@ object Flasher {
         progress.update("Formatting", 0, 1)
         val part = Partitioner.create(dev, scheme, type, false, null)
         when (type) {
-            FileSystemType.EXFAT -> ExFatFormatter.format(dev, part, label)
+            FileSystemType.EXFAT -> ExFatVolume(dev, part, label).finish()
             else -> FatVolume(dev, part.startLba, part.sectors, type == FileSystemType.FAT32, label).finish()
         }
         progress.update("Formatting", 1, 1)

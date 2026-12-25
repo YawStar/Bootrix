@@ -1,4 +1,4 @@
-# Bootrix USB Creator 0.0.1
+# Bootrix USB Creator 0.0.2
 **Create. Flash. Boot.** — YawStar / YawHackka — `com.yawstar.bootrix`
 
 Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကို bootable လုပ်ပေးသော app။
@@ -26,7 +26,7 @@ Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကိ
 - FAT (FAT16) partition သည် အများဆုံး ~2GB။
 - 512-byte sector drive သာ။ Card reader များတွင် ပထမ slot သာ။
 - Windows 7: ISO တွင် UEFI boot file မပါလျှင် Legacy BIOS သာ။ USB 3.0 driver မပါသဖြင့် စက်သစ်များတွင် USB 2.0 port သုံးပါ။
-- `install.esd` 4GB ကျော်လျှင် မရပါ။
+- `install.esd` (သို့) ခွဲမရသော `install.wim` 4GB ကျော်လျှင် FAT32 boot + exFAT data partition နှစ်ခုဖြင့် ရေးသည် (0.0.2, Windows Setup အစစ်ဖြင့် မစမ်းရသေး)။
 - Linux ISO ကို DD ရေးလျှင် partition scheme/label ရွေးချက် မသက်ရောက်ပါ (ISO ထဲကအတိုင်း ဖြစ်သည်)။
 - ISO ဖိုင်ကို ဖုန်း storage ထဲ ထားပါ (cloud ဖိုင် တိုက်ရိုက် မရ)။
 
@@ -42,7 +42,8 @@ Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကိ
 - `tools/test/run.sh` – engine test (Linux)
 
 ## Roadmap
-- 0.0.2: ဖုန်း/USB အစစ် စမ်းသပ်မှုမှ တွေ့သော bug များ
+- 0.0.2: 4GB ကျော် `install.esd` ပြဿနာ ပြင်ပြီး
+- 0.0.3: စမ်းသပ်မှုမှ တွေ့သော bug များ
 - နောက်ပိုင်း: NTFS format (ntfs-3g, NDK), Ventoy install mode, Win7 UEFI, ISO checksum
 
 Rufus, Etcher, Ventoy တို့၏ အလုပ်လုပ်ပုံကို အခြေခံထားပြီး ၎င်းတို့၏ code ကို မကူးထားပါ။

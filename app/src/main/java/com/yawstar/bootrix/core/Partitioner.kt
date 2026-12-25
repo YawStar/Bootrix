@@ -21,7 +21,16 @@ object Partitioner {
     fun create(
         dev: BlockDevice, scheme: PartitionScheme, type: FileSystemType,
         bootable: Boolean, mbrCode: ByteArray?
-    ): Partition {
+    ): Partition = createAll(dev, scheme, type, bootable, mbrCode, 0)[0]
+
+    /**
+     * With [firstSectors] > 0, makes a first partition of that size and an
+     * exFAT data partition in the remaining space.
+     */
+    fun createAll(
+        dev: BlockDevice, scheme: PartitionScheme, type: FileSystemType,
+        bootable: Boolean, mbrCode: ByteArray?, firstSectors: Long
+    ): List<Partition> {
         if (dev.blockSize != 512) throw BootrixException("Only 512-byte sector drives are supported")
         val total = dev.blockCount
         if (total < 65536) throw BootrixException("Drive is too small")
@@ -33,17 +42,24 @@ object Partitioner {
         sectors = minOf(sectors, 0xFFFFFFFFL - START)
         // FAT16 tops out at 2 GiB with 32 KiB clusters.
         if (type == FileSystemType.FAT16) sectors = minOf(sectors, 4_000_000L / START * START)
-        val part = Partition(START, sectors)
-        if (scheme == PartitionScheme.MBR) writeMbr(dev, part, type, bootable, mbrCode)
-        else writeGpt(dev, part)
-        return part
+        val parts = if (firstSectors <= 0) listOf(Partition(START, sectors)) else {
+            val first = alignUp(firstSectors, START)
+            if (first >= sectors) throw BootrixException("The drive is too small for this ISO")
+            listOf(Partition(START, first), Partition(START + first, sectors - first))
+        }
+        if (scheme == PartitionScheme.MBR) writeMbr(dev, parts, type, bootable, mbrCode)
+        else writeGpt(dev, parts)
+        return parts
     }
 
-    private fun writeMbr(dev: BlockDevice, p: Partition, type: FileSystemType, bootable: Boolean, code: ByteArray?) {
+    private fun writeMbr(dev: BlockDevice, parts: List<Partition>, type: FileSystemType, bootable: Boolean, code: ByteArray?) {
         val mbr = ByteArray(512)
         code?.copyInto(mbr, 0, 0, minOf(code.size, 440))
         mbr.put32(440, SecureRandom().nextInt().toLong() and 0xFFFFFFFFL)
-        entry(mbr, 446, if (bootable) 0x80 else 0, type.mbrType, p.startLba, p.sectors)
+        parts.forEachIndexed { i, p ->
+            val t = if (i == 0) type.mbrType else FileSystemType.EXFAT.mbrType
+            entry(mbr, 446 + i * 16, if (bootable && i == 0) 0x80 else 0, t, p.startLba, p.sectors)
+        }
         mbr.put16(510, 0xAA55)
         dev.writeSector(0, mbr)
     }
@@ -67,18 +83,21 @@ object Partitioner {
 
     private fun crc(b: ByteArray, len: Int = b.size): Long = CRC32().apply { update(b, 0, len) }.value
 
-    private fun writeGpt(dev: BlockDevice, p: Partition) {
+    private fun writeGpt(dev: BlockDevice, parts: List<Partition>) {
         val total = dev.blockCount
         val pmbr = ByteArray(512)
         entry(pmbr, 446, 0, 0xEE, 1, minOf(total - 1, 0xFFFFFFFFL))
         pmbr.put16(510, 0xAA55)
 
         val entries = ByteArray(128 * 128)
-        guid(entries, 0, UUID.fromString(BASIC_DATA))
-        guid(entries, 16, UUID.randomUUID())
-        entries.put64(32, p.startLba)
-        entries.put64(40, p.startLba + p.sectors - 1)
-        "Bootrix".forEachIndexed { i, c -> entries.put16(56 + i * 2, c.code) }
+        parts.forEachIndexed { n, p ->
+            val at = n * 128
+            guid(entries, at, UUID.fromString(BASIC_DATA))
+            guid(entries, at + 16, UUID.randomUUID())
+            entries.put64(at + 32, p.startLba)
+            entries.put64(at + 40, p.startLba + p.sectors - 1)
+            "Bootrix".forEachIndexed { i, c -> entries.put16(at + 56 + i * 2, c.code) }
+        }
 
         val diskId = UUID.randomUUID()
         fun header(self: Long, other: Long, entryLba: Long): ByteArray {

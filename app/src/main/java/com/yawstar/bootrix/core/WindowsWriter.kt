@@ -8,19 +8,29 @@ object WindowsWriter {
         val root = IsoImage.open(iso)
         val folders = ArrayList<String>()
         val files = ArrayList<Pair<String, RandomSource>>()
+        var needsDataPartition = false
 
         fun walk(d: IsoEntry, prefix: String) {
             for (c in d.children) {
                 val path = prefix + c.name
                 if (c.isDirectory) { folders.add(path); walk(c, "$path/") }
-                else if (path.equals("sources/install.wim", true) && c.size > FAT_MAX) {
-                    progress.log("install.wim is over 4 GB, splitting into .swm parts")
-                    WimSplitter.split(c).forEachIndexed { i, part ->
-                        files.add("${prefix}install${if (i == 0) "" else (i + 1).toString()}.swm" to part)
+                else if (c.size <= FAT_MAX) files.add(path to c)
+                else {
+                    val parts = if (!path.equals("sources/install.wim", true)) null else try {
+                        WimSplitter.split(c)
+                    } catch (e: BootrixException) {
+                        progress.log("Cannot split install.wim: ${e.message}")
+                        null
                     }
-                } else {
-                    if (c.size > FAT_MAX) throw BootrixException("$path is over 4 GB and cannot go on FAT32")
-                    files.add(path to c)
+                    if (parts == null) {
+                        needsDataPartition = true
+                        files.add(path to c)
+                    } else {
+                        progress.log("install.wim is over 4 GB, splitting into .swm parts")
+                        parts.forEachIndexed { i, part ->
+                            files.add("${prefix}install${if (i == 0) "" else (i + 1).toString()}.swm" to part)
+                        }
+                    }
                 }
             }
         }
@@ -39,23 +49,57 @@ object WindowsWriter {
             throw BootrixException("This ISO has no UEFI boot file. Choose MBR (Legacy BIOS)")
         if (!info.hasUefi) progress.log("No UEFI boot file in this ISO: it will boot in Legacy BIOS mode only")
 
-        val total = files.sumOf { it.second.size }
-        if (total + (64L shl 20) > dev.blockCount * dev.blockSize)
+        // Two-partition layout: FAT32 boots Windows PE, exFAT holds Setup's sources.
+        // boot, efi and support are needed on both (Windows 11 24H2 and later).
+        fun inSources(p: String) = p.startsWith("sources/", true)
+        val bootFiles = if (!needsDataPartition) files else files.filter {
+            !inSources(it.first) || it.first.equals("sources/boot.wim", true) || it.first.equals("sources/ei.cfg", true)
+        }
+        val dataFiles = if (!needsDataPartition) emptyList() else files.filter {
+            !it.first.equals("sources/boot.wim", true) &&
+                listOf("sources/", "boot/", "efi/", "support/").any { d -> it.first.startsWith(d, true) }
+        }
+        if (bootFiles.any { it.second.size > FAT_MAX })
+            throw BootrixException("A boot file is over 4 GB and cannot go on FAT32")
+
+        val bootSize = bootFiles.sumOf { it.second.size }
+        val total = bootSize + dataFiles.sumOf { it.second.size }
+        val firstBytes = if (needsDataPartition) maxOf(bootSize + bootSize / 8 + (200L shl 20), 1L shl 30) else 0L
+        if (maxOf(firstBytes, bootSize) + (total - bootSize) + (128L shl 20) > dev.blockCount * dev.blockSize)
             throw BootrixException("The drive is too small for this ISO")
 
         val bios = o.scheme == PartitionScheme.MBR
-        val part = Partitioner.create(dev, o.scheme, FileSystemType.FAT32, bios, if (bios) BootCode.mbr else null)
-        val volume = FatVolume(dev, part.startLba, part.sectors, true, o.label, if (bios) BootCode.fat32 else null)
-        folders.forEach { volume.mkdirs(it) }
+        if (needsDataPartition) progress.log("A file is over 4 GB: using FAT32 boot + exFAT data partitions")
+        val parts = Partitioner.createAll(
+            dev, o.scheme, FileSystemType.FAT32, bios, if (bios) BootCode.mbr else null, firstBytes / 512
+        )
+        val volume = FatVolume(
+            dev, parts[0].startLba, parts[0].sectors, true, o.label, if (bios) BootCode.fat32 else null
+        )
+        fun onDataPartition(dir: String) =
+            listOf("sources", "boot", "efi", "support").any { dir.equals(it, true) || dir.startsWith("$it/", true) }
+        folders.filter { !needsDataPartition || !it.startsWith("sources/", true) }.forEach { volume.mkdirs(it) }
+
         var done = 0L
-        for ((path, src) in files) {
-            progress.log(path)
-            volume.addFile(path, src, progress) { n ->
-                done += n
-                progress.update("Copying", done, total)
-            }
+        val onBytes: (Int) -> Unit = { n ->
+            done += n
+            progress.update("Copying", done, total)
         }
-        progress.update("Finishing", total, total)
+        for ((path, src) in bootFiles) {
+            progress.log(path)
+            volume.addFile(path, src, progress, onBytes)
+        }
         volume.finish()
+
+        if (needsDataPartition) {
+            val data = ExFatVolume(dev, parts[1], "BOOTRIXDATA")
+            folders.filter { onDataPartition(it) }.forEach { data.mkdirs(it) }
+            for ((path, src) in dataFiles) {
+                progress.log(path)
+                data.addFile(path, src, progress, onBytes)
+            }
+            progress.update("Finishing", total, total)
+            data.finish()
+        }
     }
 }

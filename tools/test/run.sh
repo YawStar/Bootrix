@@ -87,6 +87,35 @@ echo "== BIOS boot in QEMU"
 timeout 30 qemu-system-x86_64 -drive file=d.img,format=raw -m 128 -display none -serial file:serial.log || true
 grep BOOTMGR serial.log && grep -q BOOTMGR_LOADED_OK serial.log
 
+echo "== install.esd over 4 GB: FAT32 + exFAT"
+mkdir -p iso/boot iso/support
+echo bcd > iso/boot/bcd; echo s > iso/support/readme.txt; echo setup > iso/setup.exe
+truncate -s 4300M iso/sources/install.esd
+printf START | dd of=iso/sources/install.esd conv=notrunc status=none
+printf THE_END | dd of=iso/sources/install.esd bs=1 seek=4508876793 conv=notrunc status=none
+genisoimage -quiet -udf -allow-limited-size -o big.iso iso
+for scheme in MBR GPT; do
+  rm -f d.img; truncate -s 8G d.img
+  run flash big.iso d.img $scheme
+  read s1 n1 s2 n2 <<<"$(sfdisk -q -l -o Start,Sectors d.img | tail -2 | xargs)"
+  dd if=d.img of=p1.img bs=512 skip=$s1 count=$n1 conv=sparse status=none
+  dd if=d.img of=p2.img bs=512 skip=$s2 count=$n2 conv=sparse status=none
+  fsck.fat -n p1.img >fsck.log || { cat fsck.log; exit 1; }
+  fsck.exfat -n p2.img >fsck.log 2>&1 || { cat fsck.log; exit 1; }
+  rm -rf r1 r2; mkdir r1; MTOOLS_SKIP_CHECK=1 mcopy -s -n -i p1.img '::*' r1/
+  tsk_recover -a -f exfat p2.img r2 >/dev/null
+  [ "$(ls r1/sources)" = boot.wim ]
+  for f in sources/install.esd boot/bcd efi/boot/bootx64.efi support/readme.txt; do cmp iso/$f r2/$f; done
+  [ ! -e r2/sources/boot.wim ]
+  echo "ok $scheme two-partition layout, contents identical"
+  if [ $scheme = MBR ]; then
+    rm -f serial.log
+    timeout 30 qemu-system-x86_64 -drive file=d.img,format=raw -m 128 -display none -serial file:serial.log 2>/dev/null || true
+    grep -q BOOTMGR_LOADED_OK serial.log && echo "ok BIOS boot"
+  fi
+done
+rm -rf big.iso iso/sources/install.esd iso/boot iso/support iso/setup.exe r1 r2 p1.img p2.img
+
 echo "== WIM split"
 mkdir parts
 run split iso/sources/install.wim parts 1500000
