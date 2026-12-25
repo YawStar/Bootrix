@@ -1,10 +1,10 @@
 <resources>
-    <string name="usb_drive">USB Drive</string>
+    <string name="usb_drive">1. USB Drive</string>
     <string name="refresh">ပြန်ရှာမည်</string>
     <string name="no_usb">USB မတွေ့ပါ (OTG ဖြင့် ချိတ်ပါ)</string>
     <string name="flash_iso">ISO ရေးမည်</string>
     <string name="format_only">Format သာ</string>
-    <string name="iso_image">ISO ဖိုင်</string>
+    <string name="iso_image">2. ISO ဖိုင်</string>
     <string name="no_iso">ISO မရွေးရသေးပါ</string>
     <string name="select_iso">ISO ရွေးမည်</string>
     <string name="checking">%1$s ကို စစ်နေသည် …</string>
@@ -16,7 +16,7 @@
     <string name="bypass">Windows 11: TPM / Secure Boot / RAM bypass</string>
     <string name="verify">ရေးပြီးလျှင် ပြန်စစ်မည်</string>
     <string name="file_system">File system</string>
-    <string name="options">ရွေးချယ်စရာများ</string>
+    <string name="options">3. ရွေးချယ်စရာများ</string>
     <string name="scheme">Partition scheme (Windows / Format)</string>
     <string name="scheme_mbr">MBR — Legacy BIOS + UEFI</string>
     <string name="scheme_gpt">GPT — UEFI သာ</string>
@@ -41,11 +41,11 @@
     <string name="err_removed_title">USB ပြုတ်သွားပါသည်</string>
     <string name="err_removed">USB ကို ခိုင်ခိုင်ပြန်တပ်ပြီး ပြန်ကြိုးစားပါ။ အစမှ ပြန်ရေးရပါမည်။</string>
     <string name="err_hang_title">USB မတုံ့ပြန်ပါ</string>
-    <string name="err_hang">USB ဖြုတ်ပြန်တပ်ပါ၊ OTG adapter စစ်ပါ၊ ဖုန်းအားသွင်းပါ။ ထပ်ဖြစ်လျှင် USB အခြားတစ်ခု သုံးပါ။</string>
+    <string name="err_hang">USB ဖြုတ်ပြန်တပ်ပါ။ ထပ်ခါထပ်ခါ မတုံ့ပြန်လျှင် bad sector ဖြစ်နိုင်သည်။ Check disk ဖြင့် စစ်ပါ (သို့) USB အခြား သုံးပါ။</string>
     <string name="err_protected_title">USB ရေးခွင့်ပိတ်ထားသည်</string>
     <string name="err_protected">Lock switch ကို ဖွင့်ပါ။ အလိုလို lock ကျသွားသော USB ကို အသစ်လဲရပါမည်။</string>
     <string name="err_media_title">ရေးမရပါ</string>
-    <string name="err_media">USB မှ hardware error ပြသည်။ ပျက်နေနိုင်ပါသည်။</string>
+    <string name="err_media">USB မှာ bad sector ရှိနိုင်ပါသည်။ Format only → Check disk ဖြင့် စစ်ပါ။ ပျက်နေရာ တွေ့လျှင် USB လဲပါ။</string>
     <string name="err_bad_title">USB စစ်ဆေးမှု မအောင်မြင်ပါ</string>
     <string name="err_bad">USB မှ data မှားပြန်ထွက်သည်။ ပျက်နေခြင်း သို့မဟုတ် ပမာဏအတု ဖြစ်နိုင်သည်။ အခြား USB သုံးပါ။</string>
     <string name="err_verify_title">ပြန်စစ်ရာတွင် မကိုက်ညီပါ</string>
@@ -58,7 +58,7 @@
     <string name="ejecting">Eject လုပ်နေသည်…</string>
     <string name="reading_drive">USB ကို ဖတ်နေသည်…</string>
     <string name="need_permission">အချက်အလက် အပြည့်ကြည့်ရန် USB ခွင့်ပြုပါ။</string>
-    <string name="disk_tools">Disk tools</string>
+    <string name="disk_tools">2. Disk tools</string>
     <string name="tool_format">Format / partition ခွဲမည်</string>
     <string name="tool_clean">Clean (partition များ ဖျက်မည်)</string>
     <string name="tool_scan">Check disk (ဖတ်၍ စစ်မည်)</string>
@@ -73,4 +73,8 @@
     <string name="partition_n">Partition %1$d</string>
     <string name="size_hint">အရွယ် GB (ကွက်လပ် = ကျန်အကုန်)</string>
     <string name="full_format">Full (sector အားလုံး ရေးမည်၊ ကြာမည်)</string>
+    <string name="step_usb">▶ အဆင့် ၁: USB တပ်၊ ရွေးပြီး ခွင့်ပြုပါ</string>
+    <string name="step_iso">▶ အဆင့် ၂: ISO ဖိုင် ရွေးပါ</string>
+    <string name="step_start">▶ ရွေးချယ်မှုများ စစ်ပြီး START နှိပ်ပါ</string>
+    <string name="not_iso">%1$s သည် .iso ဖိုင် မဟုတ်ပါ</string>
 </resources>

@@ -43,6 +43,17 @@ class Faulty(private val real: BlockDevice, private val mode: String) : BlockDev
     }
 }
 
+/** A drive with bad areas that make it error or stop answering. */
+class BadSectors(private val real: BlockDevice) : BlockDevice by real {
+    var recovered = 0
+    override fun read(lba: Long, buf: ByteArray, offset: Int, blocks: Int) {
+        if (lba == 4096L) throw BootrixException("medium error", ErrorKind.MEDIA)
+        if (lba == 20480L) throw BootrixException("no status", ErrorKind.NOT_RESPONDING)
+        real.read(lba, buf, offset, blocks)
+    }
+    override fun recover() { recovered++ }
+}
+
 fun main(a: Array<String>) {
     when (a[0]) {
         "format" -> Flasher.format(FileDev(a[1]), FileSystemType.valueOf(a[2]), PartitionScheme.valueOf(a[3]), "BOOTRIX", Quiet)
@@ -68,6 +79,12 @@ fun main(a: Array<String>) {
             catch (e: BootrixException) { e.kind.name }
             println("capacity ${a[2]} -> $got")
             if (got != a[3]) kotlin.system.exitProcess(1)
+        }
+        "badscan" -> {
+            val dev = BadSectors(FileDev(a[1]))
+            val got = try { DiskTools.scan(dev, Quiet); "no error" } catch (e: BootrixException) { e.message!! }
+            println("badscan -> $got, recovered ${dev.recovered}")
+            if (!got.startsWith("2 bad area") || dev.recovered != 2) kotlin.system.exitProcess(1)
         }
         "split" -> WimSplitter.split(FileSrc(a[1]), a[3].toLong()).forEachIndexed { i, p ->
             java.io.File(a[2], "install${if (i == 0) "" else "${i + 1}"}.swm").outputStream().use { o ->

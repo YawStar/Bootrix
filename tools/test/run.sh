@@ -38,6 +38,7 @@ run clean d.img quick >/dev/null; run drive d.img | grep -q "Partition table: no
 rm -f d.img; truncate -s 100M d.img; head -c 100M /dev/urandom > d.img
 run clean d.img full >/dev/null; cmp -n 104857600 d.img /dev/zero && echo "ok full wipe"
 run scan d.img >/dev/null && echo "ok scan"
+run badscan d.img
 run capacity d.img good OK
 rm -f d.img; truncate -s 200M d.img; run capacity d.img fake BAD_DRIVE
 rm -f p1.img p2.img p3.img

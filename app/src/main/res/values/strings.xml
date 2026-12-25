@@ -1,11 +1,11 @@
 <resources>
     <string name="app_name">YawStar Bootrix</string>
-    <string name="usb_drive">USB Drive</string>
+    <string name="usb_drive">1. USB Drive</string>
     <string name="refresh">Refresh</string>
     <string name="no_usb">No USB drive (connect with OTG)</string>
     <string name="flash_iso">Flash ISO</string>
     <string name="format_only">Format only</string>
-    <string name="iso_image">ISO image</string>
+    <string name="iso_image">2. ISO image</string>
     <string name="no_iso">No ISO selected</string>
     <string name="select_iso">Select ISO</string>
     <string name="checking">Checking %1$s …</string>
@@ -17,7 +17,7 @@
     <string name="bypass">Windows 11: bypass TPM / Secure Boot / RAM</string>
     <string name="verify">Verify after writing</string>
     <string name="file_system">File system</string>
-    <string name="options">Options</string>
+    <string name="options">3. Options</string>
     <string name="scheme">Partition scheme (Windows / Format)</string>
     <string name="scheme_mbr">MBR — Legacy BIOS + UEFI</string>
     <string name="scheme_gpt">GPT — UEFI only</string>
@@ -42,11 +42,11 @@
     <string name="err_removed_title">USB drive disconnected</string>
     <string name="err_removed">Plug the drive in firmly, then try again. It must be written again from the start.</string>
     <string name="err_hang_title">USB drive not responding</string>
-    <string name="err_hang">Unplug and reconnect the drive, check the OTG adapter and charge the phone. If it repeats, use another drive.</string>
+    <string name="err_hang">Unplug and reconnect the drive. If it keeps hanging it may have bad sectors: run Check disk, or use another drive.</string>
     <string name="err_protected_title">Drive is write protected</string>
     <string name="err_protected">Turn off the lock switch. A drive that has locked itself must be replaced.</string>
     <string name="err_media_title">Write failed</string>
-    <string name="err_media">The drive reported a hardware error. It is probably damaged.</string>
+    <string name="err_media">The drive probably has bad sectors. Run Format only → Check disk, and replace the drive if it reports bad areas.</string>
     <string name="err_bad_title">Drive check failed</string>
     <string name="err_bad">The drive returns wrong data. It may be damaged or have a fake capacity. Use another drive.</string>
     <string name="err_verify_title">Verification failed</string>
@@ -59,7 +59,7 @@
     <string name="ejecting">Ejecting…</string>
     <string name="reading_drive">Reading drive…</string>
     <string name="need_permission">Allow USB access to see full details.</string>
-    <string name="disk_tools">Disk tools</string>
+    <string name="disk_tools">2. Disk tools</string>
     <string name="tool_format">Format / partition</string>
     <string name="tool_clean">Clean (remove partitions)</string>
     <string name="tool_scan">Check disk (read scan)</string>
@@ -74,4 +74,8 @@
     <string name="partition_n">Partition %1$d</string>
     <string name="size_hint">Size in GB (empty = rest)</string>
     <string name="full_format">Full (overwrite every sector, slow)</string>
+    <string name="step_usb">▶ Step 1: connect and select a USB drive, then allow access</string>
+    <string name="step_iso">▶ Step 2: select an ISO file</string>
+    <string name="step_start">▶ Check the options, then press START</string>
+    <string name="not_iso">%1$s is not an .iso file</string>
 </resources>

@@ -74,14 +74,16 @@ object DiskTools {
             try {
                 dev.read(at, buf, 0, n)
             } catch (e: BootrixException) {
-                if (e.kind != ErrorKind.MEDIA) throw e
-                progress.log("Unreadable area at ${formatSize(at * dev.blockSize)}")
-                if (++bad >= MAX_BAD) throw BootrixException("Stopped after $bad unreadable areas", ErrorKind.MEDIA)
+                // A bad sector shows up as a read error or as a drive that stops answering.
+                if (e.kind != ErrorKind.MEDIA && e.kind != ErrorKind.NOT_RESPONDING) throw e
+                progress.log("Bad area at ${formatSize(at * dev.blockSize)}: ${e.message}")
+                dev.recover()
+                if (++bad >= MAX_BAD) throw BootrixException("Stopped after $bad bad areas", ErrorKind.MEDIA)
             }
             at += n
             progress.update("Scanning", at * dev.blockSize, total)
         }
-        if (bad > 0) throw BootrixException("$bad unreadable area(s) found", ErrorKind.MEDIA)
+        if (bad > 0) throw BootrixException("$bad bad area(s) found. Do not trust this drive", ErrorKind.MEDIA)
         progress.log("Surface scan passed: all ${formatSize(total)} readable")
     }
 

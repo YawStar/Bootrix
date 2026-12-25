@@ -85,6 +85,7 @@ class MainActivity : Activity() {
     private lateinit var schemeSpinner: Spinner
     private lateinit var toolSpinner: Spinner
     private lateinit var fullCheck: CheckBox
+    private lateinit var stepHint: TextView
     private lateinit var toolHint: TextView
     private lateinit var partitionBox: LinearLayout
     private lateinit var optionsCard: LinearLayout
@@ -233,7 +234,7 @@ class MainActivity : Activity() {
         deviceSpinner = spinner(emptyList())
         usbCard.addView(deviceSpinner)
         val row = LinearLayout(this)
-        row.addView(button(R.string.refresh, CARD_BUTTON) { refreshDevices() }, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(button(R.string.refresh, CARD_BUTTON) { asked.clear(); refreshDevices() }, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(button(R.string.eject, CARD_BUTTON) { eject() },
             LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         usbCard.addView(row)
@@ -294,6 +295,8 @@ class MainActivity : Activity() {
         optionsCard.addView(labelEdit)
         labelViews = listOf(labelTitle, labelEdit)
 
+        stepHint = text("", 13f, CYAN)
+        root.addView(stepHint)
         start = button(R.string.start, PRIMARY) { if (FlashState.running) cancelJob() else begin() }
         root.addView(start, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(16) })
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -320,7 +323,7 @@ class MainActivity : Activity() {
 
         // While writing, only the Start/Cancel button stays usable.
         lockable = (0 until root.childCount).map { root.getChildAt(it) }
-            .filter { it !== start && it !== progress && it !== status && it !== logView }
+            .filter { it !== start && it !== progress && it !== status && it !== logView && it !== stepHint }
 
         setContentView(ScrollView(this).apply {
             setBackgroundColor(NAVY)
@@ -333,11 +336,33 @@ class MainActivity : Activity() {
         if (view is ViewGroup) for (i in 0 until view.childCount) setEnabledDeep(view.getChildAt(i), enabled)
     }
 
-    private fun lock(locked: Boolean) {
-        lockable.forEach {
-            setEnabledDeep(it, !locked)
-            // The title is not a control, so it is not dimmed.
-            if (it !is TextView || it is Button) it.alpha = if (locked) 0.4f else 1f
+    private fun usbReady(): Boolean {
+        val device = selectedDevice() ?: return false
+        return usb.hasPermission(device) && device.deviceName !in ejected
+    }
+
+    private fun enable(view: View, on: Boolean) {
+        setEnabledDeep(view, on)
+        view.alpha = if (on) 1f else 0.4f
+    }
+
+    /** One step opens the next; while a job runs only Cancel stays usable. */
+    private fun applyState() {
+        val running = FlashState.running
+        val ready = usbReady()
+        val flash = actionGroup.checkedRadioButtonId == idFlash
+        val haveIso = isoInfo != null
+        lockable.forEach { if (it !is TextView || it is Button) enable(it, !running) }
+        enable(actionGroup, !running && ready)
+        enable(flashCard, !running && ready)
+        enable(formatCard, !running && ready)
+        enable(optionsCard, !running && ready && (!flash || haveIso))
+        enable(start, running || (ready && (!flash || haveIso)))
+        stepHint.text = when {
+            running -> ""
+            !ready -> getString(R.string.step_usb)
+            flash && !haveIso -> getString(R.string.step_iso)
+            else -> getString(R.string.step_start)
         }
     }
 
@@ -384,6 +409,7 @@ class MainActivity : Activity() {
         show(fullCheck, task == Task.FORMAT || task == Task.CLEAN)
         show(optionsCard, task == Task.FLASH || task == Task.FORMAT)
         labelViews.forEach { show(it, task == Task.FLASH) }
+        applyState()
         toolHint.text = when (task) {
             Task.CLEAN -> getString(R.string.hint_clean)
             Task.SCAN -> getString(R.string.hint_scan)
@@ -404,7 +430,7 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
-        lock(FlashState.running)
+        applyState()
         val finished = wasRunning && !FlashState.running
         wasRunning = FlashState.running
         // Not after a failure: probing a sick drive would delay "Try again".
@@ -459,9 +485,11 @@ class MainActivity : Activity() {
             "${it.manufacturerName ?: "USB"} ${it.productName ?: "Storage"}"
         }
         deviceSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
+        deviceSpinner.post { applyState() }
     }
 
     private fun showDriveInfo() {
+        applyState()
         val device = selectedDevice()
         if (device == null) { driveText.text = ""; return }
         if (FlashState.running) return
@@ -522,6 +550,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 result.onSuccess {
                     ejected.add(device.deviceName)
+                    applyState()
                     driveText.text = getString(R.string.ejected)
                     toast(getString(R.string.ejected))
                 }.onFailure { driveText.text = getString(R.string.failed, it.message) }
@@ -536,7 +565,11 @@ class MainActivity : Activity() {
     }
 
     private fun pickIso() {
+        // Some file managers label .iso only as a generic binary, so that type is
+        // allowed too and the name is checked after picking.
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                "application/x-iso9660-image", "application/x-cd-image", "application/octet-stream"))
         startActivityForResult(i, PICK_ISO)
     }
 
@@ -548,16 +581,24 @@ class MainActivity : Activity() {
     }
 
     private fun setIso(uri: Uri) {
-        isoUri = uri
-        isoInfo = null
         var name = uri.lastPathSegment ?: "ISO"
         try {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) name = it.getString(0)
             }
         } catch (e: Exception) {
-            // The name is only cosmetic.
+            // Fall back to the last part of the address.
         }
+        if (!name.endsWith(".iso", ignoreCase = true)) {
+            isoUri = null
+            isoInfo = null
+            isoText.text = getString(R.string.not_iso, name)
+            applyState()
+            return
+        }
+        isoUri = uri
+        isoInfo = null
+        applyState()
         isoText.text = getString(R.string.checking, name)
         Thread {
             val result = runCatching { UriSource.open(this, uri).use { Flasher.inspect(it) to IsoDetails.describe(it) } }
@@ -571,6 +612,7 @@ class MainActivity : Activity() {
                     isoUri = null
                     isoText.text = it.message
                 }
+                applyState()
             }
         }.start()
     }

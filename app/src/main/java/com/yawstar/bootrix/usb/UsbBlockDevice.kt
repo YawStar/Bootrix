@@ -147,7 +147,12 @@ class UsbBlockDevice private constructor(
                 ByteBuffer.wrap(cdb, 2, 8).putLong(at)
                 ByteBuffer.wrap(cdb, 10, 4).putInt(n)
             }
-            command(cdb, buf, offset + done * blockSize, n * blockSize, read)
+            try {
+                command(cdb, buf, offset + done * blockSize, n * blockSize, read)
+            } catch (e: BootrixException) {
+                val what = if (read) "reading" else "writing"
+                throw BootrixException("${e.message} ($what at ${at * blockSize / 1_000_000} MB)", e.kind)
+            }
             done += n
         }
     }
@@ -189,6 +194,11 @@ class UsbBlockDevice private constructor(
             }
         }
         throw BootrixException("USB error: ${last.message}", last.kind)
+    }
+
+    override fun recover() {
+        totalRetries = 0
+        reconnect()
     }
 
     /**

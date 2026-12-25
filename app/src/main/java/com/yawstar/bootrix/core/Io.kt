@@ -7,6 +7,8 @@ interface BlockDevice {
     fun read(lba: Long, buf: ByteArray, offset: Int, blocks: Int)
     fun write(lba: Long, buf: ByteArray, offset: Int, blocks: Int)
     fun flush()
+    /** Restores the connection after a failed command, where that applies. */
+    fun recover() {}
 }
 
 /** Random access byte source (ISO file, or a file inside an ISO). */
