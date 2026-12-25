@@ -1,4 +1,4 @@
-# Bootrix USB Creator 0.0.3
+# Bootrix USB Creator 0.0.4
 **Create. Flash. Boot.** — YawStar / YawHackka — `com.yawstar.bootrix`
 
 Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကို bootable လုပ်ပေးသော app။
@@ -44,6 +44,7 @@ Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကိ
 ## Roadmap
 - 0.0.2: 4GB ကျော် `install.esd` ပြဿနာ ပြင်ပြီး
 - 0.0.3: ရေးနှုန်းမြှင့်ခြင်း (ဖုန်းအစစ်ဖြင့် မတိုင်းရသေး), MB/s + ကျန်ချိန်ပြခြင်း, Cancel dialog ပြင်ခြင်း
+- 0.0.4: USB transfer size ကို 64KB ပြန်ထား, error ဖြစ်ရင် device ပြန်ချိတ်ပြီး retry
 - နောက်ပိုင်း: NTFS format (ntfs-3g, NDK), Ventoy install mode, Win7 UEFI, ISO checksum
 
 Rufus, Etcher, Ventoy တို့၏ အလုပ်လုပ်ပုံကို အခြေခံထားပြီး ၎င်းတို့၏ code ကို မကူးထားပါ။

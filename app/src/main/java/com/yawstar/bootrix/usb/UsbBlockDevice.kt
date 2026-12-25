@@ -6,7 +6,6 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
-import android.os.Build
 import com.yawstar.bootrix.core.BlockDevice
 import com.yawstar.bootrix.core.BootrixException
 import java.io.Closeable
@@ -15,7 +14,9 @@ import java.nio.ByteOrder
 
 /** USB Mass Storage (Bulk-Only Transport + SCSI) driver. No root required. */
 class UsbBlockDevice private constructor(
-    private val conn: UsbDeviceConnection,
+    private val manager: UsbManager,
+    private val device: UsbDevice,
+    private var conn: UsbDeviceConnection,
     private val iface: UsbInterface,
     private val input: UsbEndpoint,
     private val output: UsbEndpoint
@@ -28,13 +29,14 @@ class UsbBlockDevice private constructor(
     var model = ""
         private set
     private var tag = 0
-    // Android 9+ accepts large bulk transfers; drop to 16 KiB after any failure.
-    private var chunk = if (Build.VERSION.SDK_INT >= 28) MAX_BLOCKS * 512 else SMALL_CHUNK
+    /** Receives a line each time a transfer has to be repeated. */
+    var onRetry: (String) -> Unit = {}
 
     companion object {
         private const val SMALL_CHUNK = 16384
-        private const val MAX_BLOCKS = 240 // 120 KiB, the usual limit for USB 2 sticks
-        private const val TIMEOUT = 20000
+        private const val MAX_BLOCKS = 128 // 64 KiB per SCSI command
+        private const val TIMEOUT = 30000
+        private const val RETRIES = 5
 
         fun storageInterface(d: UsbDevice): UsbInterface? =
             (0 until d.interfaceCount).map { d.getInterface(it) }.firstOrNull {
@@ -53,7 +55,7 @@ class UsbBlockDevice private constructor(
                 conn.close()
                 throw BootrixException("Cannot claim the USB interface")
             }
-            val dev = UsbBlockDevice(conn, iface, input, output)
+            val dev = UsbBlockDevice(manager, device, conn, iface, input, output)
             try {
                 dev.init()
             } catch (e: Exception) {
@@ -64,7 +66,7 @@ class UsbBlockDevice private constructor(
         }
     }
 
-    private class CommandFailed(message: String) : Exception(message)
+    private class CommandFailed(message: String, val linkLost: Boolean = false) : Exception(message)
 
     private fun init() {
         val inquiry = ByteArray(36)
@@ -136,18 +138,40 @@ class UsbBlockDevice private constructor(
     }
 
     private fun command(
-        cdb: ByteArray, data: ByteArray, offset: Int, length: Int, read: Boolean, retries: Int = 3
+        cdb: ByteArray, data: ByteArray, offset: Int, length: Int, read: Boolean, retries: Int = RETRIES
     ) {
         var last = ""
-        repeat(retries) {
+        for (attempt in 1..retries) {
             try {
                 execute(cdb, data, offset, length, read)
                 return
             } catch (e: CommandFailed) {
                 last = e.message ?: ""
+                if (attempt < retries) {
+                    if (retries == RETRIES) onRetry("USB retry $attempt: $last")
+                    Thread.sleep(500L * attempt)
+                    if (e.linkLost) reconnect()
+                }
             }
         }
         throw BootrixException("USB error: $last")
+    }
+
+    /**
+     * Reopens the device. SET_INTERFACE makes Android reset its side of both
+     * bulk endpoints too, which a hand-sent CLEAR_FEATURE does not do.
+     */
+    private fun reconnect() {
+        conn.releaseInterface(iface)
+        conn.close()
+        Thread.sleep(1500)
+        if (manager.deviceList[device.deviceName] == null)
+            throw BootrixException("The USB drive disconnected. Check the OTG adapter, or try another drive")
+        conn = manager.openDevice(device) ?: throw BootrixException("Cannot reopen the USB drive")
+        if (!conn.claimInterface(iface, true)) throw BootrixException("Cannot reclaim the USB drive")
+        conn.controlTransfer(0x21, 0xFF, 0, iface.id, null, 0, 2000) // Bulk-Only reset
+        Thread.sleep(200)
+        conn.setInterface(iface)
     }
 
     private fun execute(cdb: ByteArray, data: ByteArray, offset: Int, length: Int, read: Boolean) {
@@ -164,7 +188,7 @@ class UsbBlockDevice private constructor(
         var done = 0
         val ep = if (read) input else output
         while (done < length) {
-            val n = conn.bulkTransfer(ep, data, offset + done, minOf(chunk, length - done), TIMEOUT)
+            val n = conn.bulkTransfer(ep, data, offset + done, minOf(SMALL_CHUNK, length - done), TIMEOUT)
             if (n <= 0) {
                 clearHalt(ep)
                 break
@@ -179,7 +203,7 @@ class UsbBlockDevice private constructor(
             got = conn.bulkTransfer(input, csw, 13, TIMEOUT)
         }
         val s = ByteBuffer.wrap(csw).order(ByteOrder.LITTLE_ENDIAN)
-        if (got != 13 || s.getInt(0) != 0x53425355 || s.getInt(4) != tag) fail("no status (was the drive removed?)")
+        if (got != 13 || s.getInt(0) != 0x53425355 || s.getInt(4) != tag) fail("no status after $done of $length bytes")
         when (csw[12].toInt()) {
             0 -> if (done != length || (!read && s.getInt(8) != 0)) fail("short transfer")
             1 -> {
@@ -202,14 +226,7 @@ class UsbBlockDevice private constructor(
         }
     }
 
-    private fun fail(message: String): Nothing {
-        chunk = SMALL_CHUNK
-        // Bulk-Only reset recovery.
-        conn.controlTransfer(0x21, 0xFF, 0, iface.id, null, 0, 2000)
-        clearHalt(input)
-        clearHalt(output)
-        throw CommandFailed(message)
-    }
+    private fun fail(message: String): Nothing = throw CommandFailed(message, linkLost = true)
 
     private fun clearHalt(ep: UsbEndpoint) {
         conn.controlTransfer(0x02, 0x01, 0, ep.address, null, 0, 2000)

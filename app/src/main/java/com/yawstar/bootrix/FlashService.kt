@@ -104,6 +104,7 @@ class FlashService : Service(), Progress {
     private fun run(job: FlashJob) {
         val usb = getSystemService(USB_SERVICE) as UsbManager
         UsbBlockDevice.open(usb, job.device).use { dev ->
+            dev.onRetry = ::log
             log("USB: ${dev.model} (${dev.blockCount * dev.blockSize / 1_000_000} MB)")
             val uri = job.iso
             if (uri == null) {
