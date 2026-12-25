@@ -77,4 +77,13 @@
     <string name="step_iso">▶ အဆင့် ၂: ISO ဖိုင် ရွေးပါ</string>
     <string name="step_start">▶ ရွေးချယ်မှုများ စစ်ပြီး START နှိပ်ပါ</string>
     <string name="not_iso">%1$s သည် .iso ဖိုင် မဟုတ်ပါ</string>
+    <string name="working">လုပ်ဆောင်နေသည်…</string>
+    <string name="work_flash">USB ပြင်ဆင်နေသည်…</string>
+    <string name="work_format">Format လုပ်နေသည်…</string>
+    <string name="work_clean">USB ရှင်းနေသည်…</string>
+    <string name="work_scan">Disk စစ်နေသည်…</string>
+    <string name="work_capacity">ပမာဏ စစ်နေသည်…</string>
+    <string name="step_name">အဆင့်: %1$s</string>
+    <string name="time_left">%1$s ကျန်</string>
+    <string name="keep_still">ပြီးသည်အထိ USB ကို မဖြုတ်၊ မလှုပ်ပါနှင့်။</string>
 </resources>

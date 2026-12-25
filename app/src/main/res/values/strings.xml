@@ -78,4 +78,13 @@
     <string name="step_iso">▶ Step 2: select an ISO file</string>
     <string name="step_start">▶ Check the options, then press START</string>
     <string name="not_iso">%1$s is not an .iso file</string>
+    <string name="working">Working…</string>
+    <string name="work_flash">Preparing USB…</string>
+    <string name="work_format">Formatting…</string>
+    <string name="work_clean">Cleaning drive…</string>
+    <string name="work_scan">Checking disk…</string>
+    <string name="work_capacity">Testing capacity…</string>
+    <string name="step_name">Step: %1$s</string>
+    <string name="time_left">%1$s left</string>
+    <string name="keep_still">Keep the drive still. Do not unplug or move it until this finishes.</string>
 </resources>

@@ -29,6 +29,14 @@ object FlashState {
     @Volatile var cancel = false
     @Volatile var stage = ""
     @Volatile var percent = 0
+    @Volatile var task = Task.FLASH
+    @Volatile var driveName = ""
+    /** Bytes of the current stage; total is 0 when the stage is not measured in bytes. */
+    @Volatile var done = 0L
+    @Volatile var total = 0L
+    @Volatile var speed = ""
+    /** Set while the drive is not answering. */
+    @Volatile var stalled = ""
     private val lines = ArrayDeque<String>()
     var listener: (() -> Unit)? = null
     /** Failure not yet shown to the user. */
@@ -49,6 +57,10 @@ object FlashState {
         synchronized(lines) { lines.clear() }
         cancel = false
         failure = null
+        done = 0
+        total = 0
+        speed = ""
+        stalled = ""
         stage = ""
         percent = 0
     }

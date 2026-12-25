@@ -85,6 +85,8 @@ class FlashService : Service(), Progress {
         }
         FlashState.pending = null
         FlashState.reset()
+        FlashState.task = job.task
+        FlashState.driveName = job.device.productName ?: "USB"
         FlashState.running = true
         FlashState.changed() // lock the screen at once; opening the drive can take a while
         startInForeground()
@@ -144,7 +146,10 @@ class FlashService : Service(), Progress {
                 override fun run() {
                     val quiet = (SystemClock.elapsedRealtime() - dev.lastAnswer) / 1000
                     if (quiet >= 10) {
-                        FlashState.stage = getString(R.string.not_responding, quiet.toInt())
+                        FlashState.stalled = getString(R.string.not_responding, quiet.toInt())
+                        FlashState.changed()
+                    } else if (FlashState.stalled.isNotEmpty()) {
+                        FlashState.stalled = ""
                         FlashState.changed()
                     }
                     main.postDelayed(this, 2000)
@@ -175,22 +180,30 @@ class FlashService : Service(), Progress {
         val now = SystemClock.elapsedRealtime()
         if (stage != lastStage) stageStart = now
         val p = if (total > 0) (done * 100 / total).toInt() else 0
-        if (stage == lastStage && p == lastPercent && now - lastShown < 1000) return
+        if (stage == lastStage && p == lastPercent && now - lastShown < 500) return
         lastPercent = p
         lastStage = stage
         lastShown = now
 
-        var text = stage
+        // Small totals are step counts, not bytes.
+        val bytes = total > 10_000_000
+        var speed = ""
         val seconds = (now - stageStart) / 1000.0
-        if (seconds > 3 && done > 0 && total > 10_000_000) {
+        if (bytes && seconds > 3 && done > 0) {
             val rate = done / seconds
             val left = ((total - done) / rate).toLong()
-            text += "  %.1f MB/s  •  %d:%02d".format(rate / 1e6, left / 60, left % 60)
+            val time = if (left >= 3600) "%d:%02d:%02d".format(left / 3600, left / 60 % 60, left % 60)
+            else "%d:%02d".format(left / 60, left % 60)
+            speed = "%.1f MB/s  •  %s".format(rate / 1e6, getString(R.string.time_left, time))
         }
-        FlashState.stage = text
+        FlashState.stage = stage
         FlashState.percent = p
+        FlashState.done = if (bytes) done else 0
+        FlashState.total = if (bytes) total else 0
+        FlashState.speed = speed
+        FlashState.stalled = ""
         FlashState.changed()
-        manager().notify(1, notification("$text  $p%", p, true))
+        manager().notify(1, notification("$stage  $p%", p, true))
     }
 
     override fun log(message: String) = FlashState.log(message)

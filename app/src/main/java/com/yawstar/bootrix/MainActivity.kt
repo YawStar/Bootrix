@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.InputFilter
+import android.view.Gravity
 import com.yawstar.bootrix.core.PartitionSpec
 import android.text.InputType
 import android.text.SpannableString
@@ -35,7 +36,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ProgressBar
+import android.widget.FrameLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -96,7 +97,15 @@ class MainActivity : Activity() {
     private lateinit var verify: CheckBox
     private lateinit var start: Button
     private var lockable: List<View> = emptyList()
-    private lateinit var progress: ProgressBar
+    private lateinit var mainScroll: ScrollView
+    private lateinit var workPanel: View
+    private lateinit var workDrive: TextView
+    private lateinit var workTitle: TextView
+    private lateinit var workStep: TextView
+    private lateinit var workBar: SlimProgressBar
+    private lateinit var workAmount: TextView
+    private lateinit var workSpeed: TextView
+    private lateinit var workLog: TextView
     private lateinit var status: TextView
     private lateinit var logView: TextView
 
@@ -299,11 +308,6 @@ class MainActivity : Activity() {
         root.addView(stepHint)
         start = button(R.string.start, PRIMARY) { if (FlashState.running) cancelJob() else begin() }
         root.addView(start, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(16) })
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progressTintList = ColorStateList.valueOf(CYAN)
-        }
-        root.addView(progress)
         status = text("", 14f, CYAN)
         root.addView(status)
         root.addView(button(R.string.copy_log, CARD_BUTTON) { copyLog() })
@@ -323,17 +327,104 @@ class MainActivity : Activity() {
 
         // While writing, only the Start/Cancel button stays usable.
         lockable = (0 until root.childCount).map { root.getChildAt(it) }
-            .filter { it !== start && it !== progress && it !== status && it !== logView && it !== stepHint }
+            .filter { it !== start && it !== status && it !== logView && it !== stepHint }
 
-        setContentView(ScrollView(this).apply {
+        mainScroll = ScrollView(this).apply {
             setBackgroundColor(NAVY)
             addView(root, ViewGroup.LayoutParams(-1, -2))
+        }
+        workPanel = buildWorkPanel()
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(NAVY)
+            addView(mainScroll, ViewGroup.LayoutParams(-1, -1))
+            addView(workPanel, ViewGroup.LayoutParams(-1, -1))
         })
     }
 
     private fun setEnabledDeep(view: View, enabled: Boolean) {
         view.isEnabled = enabled
         if (view is ViewGroup) for (i in 0 until view.childCount) setEnabledDeep(view.getChildAt(i), enabled)
+    }
+
+    /** Full screen shown while a job runs: step, bar, amounts and Cancel. */
+    private fun buildWorkPanel(): View {
+        fun line(size: Float, color: Int) = text("", size, color).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        fun space(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(24))
+        }
+        workDrive = text("", 15f, Color.WHITE).apply {
+            background = rounded(Color.parseColor("#363C7A"))
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        panel.addView(workDrive)
+        panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+
+        workTitle = line(24f, Color.WHITE)
+        workStep = line(14f, SILVER)
+        workBar = SlimProgressBar(this)
+        workAmount = line(14f, Color.WHITE)
+        workSpeed = line(13f, CYAN)
+        panel.addView(workTitle)
+        panel.addView(workStep, space(4))
+        panel.addView(workBar, space(14))
+        panel.addView(workAmount, space(8))
+        panel.addView(workSpeed)
+        val warning = line(13f, Color.parseColor("#FCA5A5")).apply { text = getString(R.string.keep_still) }
+        panel.addView(warning, space(12))
+
+        val cancel = button(R.string.cancel, NAVY) { cancelJob() }.apply {
+            background = rounded(NAVY, 24).apply { setStroke(dp(1), SILVER) }
+            setPadding(dp(32), 0, dp(32), 0)
+        }
+        panel.addView(cancel, LinearLayout.LayoutParams(-2, dp(48)).apply {
+            topMargin = dp(20)
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
+        workLog = text("", 11f, SILVER).apply {
+            typeface = Typeface.MONOSPACE
+            maxLines = 4
+        }
+        panel.addView(workLog)
+
+        // Scrolls on small or landscape screens.
+        return ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(NAVY)
+            visibility = View.GONE
+            addView(panel, ViewGroup.LayoutParams(-1, -1))
+        }
+    }
+
+    private fun renderWork() {
+        val running = FlashState.running
+        workPanel.visibility = if (running) View.VISIBLE else View.GONE
+        mainScroll.visibility = if (running) View.GONE else View.VISIBLE
+        workBar.setRunning(running)
+        if (!running) {
+            workBar.setFraction(0f)
+            return
+        }
+        workDrive.text = "●  ${FlashState.driveName}  —  ${getString(R.string.working)}"
+        workTitle.text = getString(when (FlashState.task) {
+            Task.FLASH -> R.string.work_flash
+            Task.FORMAT -> R.string.work_format
+            Task.CLEAN -> R.string.work_clean
+            Task.SCAN -> R.string.work_scan
+            Task.CAPACITY -> R.string.work_capacity
+        })
+        val stage = FlashState.stage.ifEmpty { "…" }
+        workStep.text = getString(R.string.step_name, stage)
+        val total = FlashState.total
+        val done = FlashState.done
+        workBar.setFraction(if (total > 0) done.toFloat() / total else FlashState.percent / 100f)
+        workAmount.text = if (total > 0) "${formatSize(done)} / ${formatSize(total)}  •  ${FlashState.percent}%"
+        else "${FlashState.percent}%"
+        workSpeed.text = FlashState.stalled.ifEmpty { FlashState.speed }
+        workSpeed.setTextColor(if (FlashState.stalled.isEmpty()) CYAN else Color.parseColor("#FBBF24"))
+        workLog.text = FlashState.logText().lines().takeLast(4).joinToString("\n")
     }
 
     private fun usbReady(): Boolean {
@@ -435,8 +526,8 @@ class MainActivity : Activity() {
         wasRunning = FlashState.running
         // Not after a failure: probing a sick drive would delay "Try again".
         if (finished && FlashState.failure == null) showDriveInfo()
-        progress.progress = FlashState.percent
-        status.text = if (FlashState.running) "${FlashState.stage}  ${FlashState.percent}%" else FlashState.stage
+        renderWork()
+        status.text = if (FlashState.running) "" else FlashState.stage
         logView.text = FlashState.logText().lines().takeLast(40).joinToString("\n")
         start.text = getString(if (FlashState.running) R.string.cancel else R.string.start)
         val failure = FlashState.failure
