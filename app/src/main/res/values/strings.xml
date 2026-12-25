@@ -34,4 +34,24 @@
     <string name="failed">Failed: %1$s</string>
     <string name="keep_going">Continue</string>
     <string name="stop">Stop</string>
+    <string name="copy_log">Copy log</string>
+    <string name="log_copied">Log copied</string>
+    <string name="retry">Try again</string>
+    <string name="close">Close</string>
+    <string name="not_responding">USB not responding (%1$d s) — waiting…</string>
+    <string name="err_removed_title">USB drive disconnected</string>
+    <string name="err_removed">Plug the drive in firmly, then try again. It must be written again from the start.</string>
+    <string name="err_hang_title">USB drive not responding</string>
+    <string name="err_hang">Unplug and reconnect the drive, check the OTG adapter and charge the phone. If it repeats, use another drive.</string>
+    <string name="err_protected_title">Drive is write protected</string>
+    <string name="err_protected">Turn off the lock switch. A drive that has locked itself must be replaced.</string>
+    <string name="err_media_title">Write failed</string>
+    <string name="err_media">The drive reported a hardware error. It is probably damaged.</string>
+    <string name="err_bad_title">Drive check failed</string>
+    <string name="err_bad">The drive returns wrong data. It may be damaged or have a fake capacity. Use another drive.</string>
+    <string name="err_verify_title">Verification failed</string>
+    <string name="err_iso_title">Cannot read the ISO</string>
+    <string name="err_iso">Copy the ISO to internal storage, check the file, and select it again.</string>
+    <string name="err_other_title">Could not finish</string>
+    <string name="err_other">See the detail below.</string>
 </resources>

@@ -5,6 +5,8 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -35,6 +37,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import com.yawstar.bootrix.core.ErrorKind
 import com.yawstar.bootrix.core.FileSystemType
 import com.yawstar.bootrix.core.FlashOptions
 import com.yawstar.bootrix.core.Flasher
@@ -241,6 +244,7 @@ class MainActivity : Activity() {
         root.addView(progress)
         status = text("", 14f, CYAN)
         root.addView(status)
+        root.addView(button(R.string.copy_log, CARD_BUTTON) { copyLog() })
         logView = text("", 11f, SILVER).apply { typeface = Typeface.MONOSPACE }
         root.addView(logView)
 
@@ -269,7 +273,6 @@ class MainActivity : Activity() {
     private fun updateChecks() {
         val win = windowsMode()
         bypass.visibility = if (win) View.VISIBLE else View.GONE
-        verify.visibility = if (win) View.GONE else View.VISIBLE
     }
 
     private fun render() {
@@ -277,6 +280,39 @@ class MainActivity : Activity() {
         status.text = if (FlashState.running) "${FlashState.stage}  ${FlashState.percent}%" else FlashState.stage
         logView.text = FlashState.logText().lines().takeLast(40).joinToString("\n")
         start.text = getString(if (FlashState.running) R.string.cancel else R.string.start)
+        val failure = FlashState.failure
+        if (failure != null && !FlashState.running) {
+            FlashState.failure = null
+            showFailure(failure.first, failure.second)
+        }
+    }
+
+    private fun showFailure(kind: ErrorKind, detail: String) {
+        val (title, advice) = when (kind) {
+            ErrorKind.REMOVED -> R.string.err_removed_title to R.string.err_removed
+            ErrorKind.NOT_RESPONDING -> R.string.err_hang_title to R.string.err_hang
+            ErrorKind.WRITE_PROTECTED -> R.string.err_protected_title to R.string.err_protected
+            ErrorKind.MEDIA -> R.string.err_media_title to R.string.err_media
+            ErrorKind.BAD_DRIVE -> R.string.err_bad_title to R.string.err_bad
+            ErrorKind.VERIFY -> R.string.err_verify_title to R.string.err_bad
+            ErrorKind.ISO_READ -> R.string.err_iso_title to R.string.err_iso
+            ErrorKind.OTHER -> R.string.err_other_title to R.string.err_other
+        }
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(getString(advice) + "\n\n" + detail)
+            .setPositiveButton(R.string.retry) { _, _ -> refreshDevices(); deviceSpinner.post { begin() } }
+            .setNeutralButton(R.string.copy_log) { _, _ -> copyLog() }
+            .setNegativeButton(R.string.close, null)
+            .show()
+    }
+
+    private fun copyLog() {
+        val header = "Bootrix ${packageManager.getPackageInfo(packageName, 0).versionName}, " +
+            "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\n"
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Bootrix log", header + FlashState.logText()))
+        toast(getString(R.string.log_copied))
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()

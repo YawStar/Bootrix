@@ -20,13 +20,14 @@ class AsyncBlockDevice(private val dev: BlockDevice) : BlockDevice, Closeable {
     private val stop = Chunk()
     private var current: Chunk? = null
     @Volatile private var error: Throwable? = null
+    @Volatile private var closing = false
 
     private val writer = Thread {
         while (true) {
             val c = full.take()
             if (c === stop) break
             try {
-                if (error == null) dev.write(c.lba, c.data, 0, c.length / dev.blockSize)
+                if (error == null && !closing) dev.write(c.lba, c.data, 0, c.length / dev.blockSize)
             } catch (e: Throwable) {
                 error = e
             }
@@ -96,6 +97,7 @@ class AsyncBlockDevice(private val dev: BlockDevice) : BlockDevice, Closeable {
 
     /** Stops the writer thread. Call [flush] first on success. */
     override fun close() {
+        closing = true
         full.put(stop)
         writer.join()
     }

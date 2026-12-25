@@ -60,7 +60,7 @@ class ExFatVolume(private val dev: BlockDevice, private val part: Partition, lab
 
     fun mkdirs(path: String) { dirFor(path.split('/').filter { it.isNotEmpty() }) }
 
-    fun addFile(path: String, src: RandomSource, progress: Progress? = null, onBytes: (Int) -> Unit = {}) {
+    fun addFile(path: String, src: RandomSource, progress: Progress? = null, onBytes: (Int) -> Unit = {}): WrittenFile? {
         val parts = path.split('/').filter { it.isNotEmpty() }
         val dir = dirFor(parts.dropLast(1))
         if (parts.last().length > 255) throw BootrixException("Name too long: $path")
@@ -68,15 +68,17 @@ class ExFatVolume(private val dev: BlockDevice, private val part: Partition, lab
         val node = Node(parts.last(), false)
         dir.children[parts.last().uppercase()] = node
         node.size = src.size
-        if (src.size == 0L) return
+        if (src.size == 0L) return null
         node.cluster = allocate(clustersFor(src.size))
         val buf = ByteArray(1 shl 20)
         var pos = 0L
+        val crc = java.util.zip.CRC32()
         var at = lba(node.cluster)
         while (pos < src.size) {
             progress?.checkCancel()
             val n = minOf(src.size - pos, buf.size.toLong()).toInt()
             src.read(pos, buf, 0, n)
+            crc.update(buf, 0, n)
             // Only the last piece is short; fill its cluster so the next file follows on.
             val padded = minOf(alignUp(n.toLong(), clusterBytes.toLong()), buf.size.toLong()).toInt()
             buf.fill(0, n, padded)
@@ -85,6 +87,7 @@ class ExFatVolume(private val dev: BlockDevice, private val part: Partition, lab
             pos += n
             onBytes(n)
         }
+        return WrittenFile(path, lba(node.cluster), src.size, crc.value)
     }
 
     private fun setSize(n: Node) = 2 + (n.name.length + 14) / 15

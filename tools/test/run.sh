@@ -87,6 +87,13 @@ echo "== BIOS boot in QEMU"
 timeout 30 qemu-system-x86_64 -drive file=d.img,format=raw -m 128 -display none -serial file:serial.log || true
 grep BOOTMGR serial.log && grep -q BOOTMGR_LOADED_OK serial.log
 
+echo "== faulty drives"
+for f in "protected WRITE_PROTECTED" "removed REMOVED" "fake BAD_DRIVE" "corrupt VERIFY"; do
+  set -- $f
+  rm -f d.img; truncate -s 1G d.img
+  timeout 120 java -jar "$W/t.jar" fault win.iso d.img $1 $2
+done
+
 echo "== install.esd over 4 GB: FAT32 + exFAT"
 mkdir -p iso/boot iso/support
 echo bcd > iso/boot/bcd; echo s > iso/support/readme.txt; echo setup > iso/setup.exe

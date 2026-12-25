@@ -58,6 +58,7 @@ object Flasher {
     private fun writeRaw(iso: RandomSource, dev: BlockDevice, verify: Boolean, progress: Progress) {
         if (dev.blockSize != 512) throw BootrixException("Only 512-byte sector drives are supported")
         if (iso.size > dev.blockCount * 512) throw BootrixException("The ISO is larger than the drive")
+        DriveCheck.run(dev, progress)
         // Remove a leftover backup GPT at the end of the drive.
         dev.zero(dev.blockCount - 2048, 2048)
         val buf = ByteArray(1 shl 20)
@@ -87,7 +88,7 @@ object Flasher {
             progress.update("Verifying", pos, iso.size)
         }
         if (!written.digest().contentEquals(readBack.digest()))
-            throw BootrixException("Verification failed: the drive may be faulty or fake")
+            throw BootrixException("Verification failed: the drive may be faulty or fake", ErrorKind.VERIFY)
         progress.log("Verification passed (SHA-256)")
     }
 
@@ -100,6 +101,7 @@ object Flasher {
     }
 
     private fun formatTo(dev: BlockDevice, type: FileSystemType, scheme: PartitionScheme, label: String, progress: Progress) {
+        DriveCheck.run(dev, progress)
         progress.update("Formatting", 0, 1)
         val part = Partitioner.create(dev, scheme, type, false, null)
         when (type) {

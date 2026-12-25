@@ -68,6 +68,7 @@ object WindowsWriter {
         if (maxOf(firstBytes, bootSize) + (total - bootSize) + (128L shl 20) > dev.blockCount * dev.blockSize)
             throw BootrixException("The drive is too small for this ISO")
 
+        DriveCheck.run(dev, progress)
         val bios = o.scheme == PartitionScheme.MBR
         if (needsDataPartition) progress.log("A file is over 4 GB: using FAT32 boot + exFAT data partitions")
         val parts = Partitioner.createAll(
@@ -80,6 +81,7 @@ object WindowsWriter {
             listOf("sources", "boot", "efi", "support").any { dir.equals(it, true) || dir.startsWith("$it/", true) }
         folders.filter { !needsDataPartition || !it.startsWith("sources/", true) }.forEach { volume.mkdirs(it) }
 
+        val written = ArrayList<WrittenFile>()
         var done = 0L
         val onBytes: (Int) -> Unit = { n ->
             done += n
@@ -87,7 +89,7 @@ object WindowsWriter {
         }
         for ((path, src) in bootFiles) {
             progress.log(path)
-            volume.addFile(path, src, progress, onBytes)
+            volume.addFile(path, src, progress, onBytes)?.let { written.add(it) }
         }
         volume.finish()
 
@@ -96,10 +98,22 @@ object WindowsWriter {
             folders.filter { onDataPartition(it) }.forEach { data.mkdirs(it) }
             for ((path, src) in dataFiles) {
                 progress.log(path)
-                data.addFile(path, src, progress, onBytes)
+                data.addFile(path, src, progress, onBytes)?.let { written.add(it) }
             }
             progress.update("Finishing", total, total)
             data.finish()
         }
+
+        if (!o.verify) return
+        val buf = ByteArray(1 shl 20)
+        val bytes = written.sumOf { it.size }
+        var checked = 0L
+        written.forEach { file ->
+            file.verify(dev, buf, progress) { n ->
+                checked += n
+                progress.update("Verifying", checked, bytes)
+            }
+        }
+        progress.log("Verification passed (${written.size} files)")
     }
 }

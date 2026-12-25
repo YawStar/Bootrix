@@ -6,8 +6,11 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.os.SystemClock
 import com.yawstar.bootrix.core.BlockDevice
 import com.yawstar.bootrix.core.BootrixException
+import com.yawstar.bootrix.core.CancelledException
+import com.yawstar.bootrix.core.ErrorKind
 import java.io.Closeable
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -31,12 +34,22 @@ class UsbBlockDevice private constructor(
     private var tag = 0
     /** Receives a line each time a transfer has to be repeated. */
     var onRetry: (String) -> Unit = {}
+    /** Polled between attempts so that Cancel works while the drive is hanging. */
+    var shouldAbort: () -> Boolean = { false }
+    /** Set from the USB detach broadcast. */
+    @Volatile var removed = false
+    /** Time the drive last answered, for the "not responding" notice. */
+    @Volatile var lastAnswer = SystemClock.elapsedRealtime()
+        private set
+    private var totalRetries = 0
 
     companion object {
         private const val SMALL_CHUNK = 16384
         private const val MAX_BLOCKS = 128 // 64 KiB per SCSI command
         private const val TIMEOUT = 30000
         private const val RETRIES = 5
+        private const val COMMAND_DEADLINE_MS = 120_000L
+        private const val MAX_TOTAL_RETRIES = 30
 
         fun storageInterface(d: UsbDevice): UsbInterface? =
             (0 until d.interfaceCount).map { d.getInterface(it) }.firstOrNull {
@@ -66,7 +79,11 @@ class UsbBlockDevice private constructor(
         }
     }
 
-    private class CommandFailed(message: String, val linkLost: Boolean = false) : Exception(message)
+    private class CommandFailed(
+        message: String,
+        val linkLost: Boolean = false,
+        val kind: ErrorKind = ErrorKind.NOT_RESPONDING
+    ) : Exception(message)
 
     private fun init() {
         val inquiry = ByteArray(36)
@@ -83,7 +100,7 @@ class UsbBlockDevice private constructor(
                 Thread.sleep(500)
             }
         }
-        if (!ready) throw BootrixException("The drive is not ready (no media?)")
+        if (!ready) throw BootrixException("The drive is not ready (no media?)", ErrorKind.NOT_RESPONDING)
 
         val cap = ByteArray(8)
         command(byteArrayOf(0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0), cap, 0, 8, true)
@@ -137,24 +154,35 @@ class UsbBlockDevice private constructor(
         }
     }
 
+    private fun gone() = BootrixException("The USB drive was removed", ErrorKind.REMOVED)
+
+    private fun attached() = !removed && manager.deviceList[device.deviceName] != null
+
     private fun command(
         cdb: ByteArray, data: ByteArray, offset: Int, length: Int, read: Boolean, retries: Int = RETRIES
     ) {
-        var last = ""
+        val deadline = SystemClock.elapsedRealtime() + COMMAND_DEADLINE_MS
+        var last = CommandFailed("")
         for (attempt in 1..retries) {
+            if (removed) throw gone()
             try {
                 execute(cdb, data, offset, length, read)
                 return
             } catch (e: CommandFailed) {
-                last = e.message ?: ""
-                if (attempt < retries) {
-                    if (retries == RETRIES) onRetry("USB retry $attempt: $last")
-                    Thread.sleep(500L * attempt)
-                    if (e.linkLost) reconnect()
+                last = e
+                if (!attached()) throw gone()
+                if (e.kind == ErrorKind.WRITE_PROTECTED) break
+                if (attempt == retries || SystemClock.elapsedRealtime() > deadline) break
+                if (retries == RETRIES) {
+                    if (++totalRetries > MAX_TOTAL_RETRIES) break
+                    onRetry("USB retry $attempt: ${e.message}")
                 }
+                if (shouldAbort()) throw CancelledException()
+                Thread.sleep(500L * attempt)
+                if (e.linkLost) reconnect()
             }
         }
-        throw BootrixException("USB error: $last")
+        throw BootrixException("USB error: ${last.message}", last.kind)
     }
 
     /**
@@ -165,10 +193,10 @@ class UsbBlockDevice private constructor(
         conn.releaseInterface(iface)
         conn.close()
         Thread.sleep(1500)
-        if (manager.deviceList[device.deviceName] == null)
-            throw BootrixException("The USB drive disconnected. Check the OTG adapter, or try another drive")
-        conn = manager.openDevice(device) ?: throw BootrixException("Cannot reopen the USB drive")
-        if (!conn.claimInterface(iface, true)) throw BootrixException("Cannot reclaim the USB drive")
+        if (!attached()) throw gone()
+        val stuck = "The USB drive stopped responding and could not be reopened"
+        conn = manager.openDevice(device) ?: throw BootrixException(stuck, ErrorKind.NOT_RESPONDING)
+        if (!conn.claimInterface(iface, true)) throw BootrixException(stuck, ErrorKind.NOT_RESPONDING)
         conn.controlTransfer(0x21, 0xFF, 0, iface.id, null, 0, 2000) // Bulk-Only reset
         Thread.sleep(200)
         conn.setInterface(iface)
@@ -205,24 +233,32 @@ class UsbBlockDevice private constructor(
         val s = ByteBuffer.wrap(csw).order(ByteOrder.LITTLE_ENDIAN)
         if (got != 13 || s.getInt(0) != 0x53425355 || s.getInt(4) != tag) fail("no status after $done of $length bytes")
         when (csw[12].toInt()) {
-            0 -> if (done != length || (!read && s.getInt(8) != 0)) fail("short transfer")
+            0 -> {
+                if (done != length || (!read && s.getInt(8) != 0)) fail("short transfer")
+                lastAnswer = SystemClock.elapsedRealtime()
+            }
             1 -> {
-                val sense = if (cdb[0].toInt() != 0x03) senseKey() else ""
-                throw CommandFailed("drive rejected command $sense")
+                val (key, code) = if (cdb[0].toInt() != 0x03) senseKey() else 0 to 0
+                val kind = when (key) {
+                    7 -> ErrorKind.WRITE_PROTECTED
+                    3, 4 -> ErrorKind.MEDIA
+                    else -> ErrorKind.OTHER
+                }
+                lastAnswer = SystemClock.elapsedRealtime()
+                throw CommandFailed("drive rejected command (sense $key/$code)", kind = kind)
             }
             else -> fail("phase error")
         }
     }
 
-    /** Also clears the pending check condition. */
-    private fun senseKey(): String {
+    /** Returns sense key and code, and clears the pending check condition. */
+    private fun senseKey(): Pair<Int, Int> {
         val s = ByteArray(18)
         return try {
             execute(byteArrayOf(0x03, 0, 0, 0, 18, 0), s, 0, 18, true)
-            val key = s[2].toInt() and 0x0F
-            if (key == 7) "(write protected)" else "(sense $key/${s[12].toInt() and 0xFF})"
+            (s[2].toInt() and 0x0F) to (s[12].toInt() and 0xFF)
         } catch (e: CommandFailed) {
-            ""
+            0 to 0
         }
     }
 

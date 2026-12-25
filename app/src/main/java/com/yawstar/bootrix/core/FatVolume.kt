@@ -114,22 +114,24 @@ class FatVolume(
         return n
     }
 
-    fun addFile(path: String, src: RandomSource, progress: Progress? = null, onBytes: (Int) -> Unit = {}) {
+    fun addFile(path: String, src: RandomSource, progress: Progress? = null, onBytes: (Int) -> Unit = {}): WrittenFile? {
         val parts = path.split('/').filter { it.isNotEmpty() }
         val dir = dirFor(parts.dropLast(1))
         if (dir.children.containsKey(parts.last().lowercase())) throw BootrixException("Duplicate file: $path")
         if (src.size > 0xFFFFFFFFL) throw BootrixException("$path is larger than 4 GB (FAT32 limit)")
         val node = create(dir, parts.last(), false)
         node.size = src.size
-        if (src.size == 0L) return
+        if (src.size == 0L) return null
         node.cluster = allocate((src.size + clusterBytes - 1) / clusterBytes)
         val buf = ByteArray(1 shl 20)
         var pos = 0L
+        val crc = java.util.zip.CRC32()
         var lba = clusterLba(node.cluster)
         while (pos < src.size) {
             progress?.checkCancel()
             val n = minOf(src.size - pos, buf.size.toLong()).toInt()
             src.read(pos, buf, 0, n)
+            crc.update(buf, 0, n)
             // Only the last piece is short; fill its cluster so the next file follows on.
             val padded = minOf(alignUp(n.toLong(), clusterBytes.toLong()), buf.size.toLong()).toInt()
             buf.fill(0, n, padded)
@@ -138,6 +140,7 @@ class FatVolume(
             pos += n
             onBytes(n)
         }
+        return WrittenFile(path, clusterLba(node.cluster), src.size, crc.value)
     }
 
     // ---- directory entries ----

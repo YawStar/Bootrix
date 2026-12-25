@@ -23,11 +23,38 @@ object Quiet : Progress {
     override fun isCancelled() = false
 }
 
+/** A misbehaving drive. */
+class Faulty(private val real: BlockDevice, private val mode: String) : BlockDevice by real {
+    private var written = 0L
+    override fun write(lba: Long, buf: ByteArray, offset: Int, blocks: Int) {
+        written += blocks
+        when {
+            mode == "protected" -> throw BootrixException("locked", ErrorKind.WRITE_PROTECTED)
+            mode == "removed" && written > 4000 -> throw BootrixException("gone", ErrorKind.REMOVED)
+            // fake capacity: everything past 64 MiB is silently thrown away
+            mode == "fake" && lba >= 131072 -> return
+            // silently damages one large data write
+            mode == "corrupt" && blocks > 1000 && written > 4000 -> {
+                val copy = buf.copyOfRange(offset, offset + blocks * 512); copy[0] = (copy[0] + 1).toByte()
+                real.write(lba, copy, 0, blocks)
+            }
+            else -> real.write(lba, buf, offset, blocks)
+        }
+    }
+}
+
 fun main(a: Array<String>) {
     when (a[0]) {
         "format" -> Flasher.format(FileDev(a[1]), FileSystemType.valueOf(a[2]), PartitionScheme.valueOf(a[3]), "BOOTRIX", Quiet)
         "flash" -> Flasher.flash(FileSrc(a[1]), FileDev(a[2]),
             FlashOptions(scheme = PartitionScheme.valueOf(a[3]), bypassWin11 = true), Quiet)
+        "fault" -> {
+            val got = try {
+                Flasher.flash(FileSrc(a[1]), Faulty(FileDev(a[2]), a[3]), FlashOptions(), Quiet); "NONE"
+            } catch (e: BootrixException) { e.kind.name }
+            println("fault ${a[3]} -> $got")
+            if (got != a[4]) kotlin.system.exitProcess(1)
+        }
         "split" -> WimSplitter.split(FileSrc(a[1]), a[3].toLong()).forEachIndexed { i, p ->
             java.io.File(a[2], "install${if (i == 0) "" else "${i + 1}"}.swm").outputStream().use { o ->
                 val b = ByteArray(65536); var pos = 0L

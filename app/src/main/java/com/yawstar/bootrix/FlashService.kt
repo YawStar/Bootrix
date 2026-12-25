@@ -6,6 +6,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import java.io.IOException
+import com.yawstar.bootrix.core.ErrorKind
+import android.os.Looper
+import android.os.Handler
+import android.hardware.usb.UsbDevice
+import android.content.IntentFilter
+import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.pm.ServiceInfo
 import android.hardware.usb.UsbManager
 import android.net.Uri
@@ -39,10 +47,14 @@ class UriSource(private val pfd: ParcelFileDescriptor) : RandomSource, Closeable
     override fun read(pos: Long, buf: ByteArray, off: Int, len: Int) {
         val b = ByteBuffer.wrap(buf, off, len)
         var at = pos
-        while (b.hasRemaining()) {
-            val n = channel.read(b, at)
-            if (n < 0) throw BootrixException("Unexpected end of ISO file")
-            at += n
+        try {
+            while (b.hasRemaining()) {
+                val n = channel.read(b, at)
+                if (n < 0) throw BootrixException("Unexpected end of ISO file", ErrorKind.ISO_READ)
+                at += n
+            }
+        } catch (e: IOException) {
+            throw BootrixException("Cannot read the ISO: ${e.message}", ErrorKind.ISO_READ)
         }
     }
 
@@ -87,7 +99,9 @@ class FlashService : Service(), Progress {
             } catch (e: CancelledException) {
                 result = getString(R.string.cancelled)
             } catch (e: Throwable) {
-                result = getString(R.string.failed, e.message ?: e.javaClass.simpleName)
+                val detail = e.message ?: e.javaClass.simpleName
+                result = getString(R.string.failed, detail)
+                FlashState.failure = ((e as? BootrixException)?.kind ?: ErrorKind.OTHER) to detail
             } finally {
                 FlashState.running = false
                 FlashState.stage = result
@@ -103,16 +117,51 @@ class FlashService : Service(), Progress {
 
     private fun run(job: FlashJob) {
         val usb = getSystemService(USB_SERVICE) as UsbManager
+        if (usb.deviceList[job.device.deviceName] == null)
+            throw BootrixException("The USB drive was removed", ErrorKind.REMOVED)
         UsbBlockDevice.open(usb, job.device).use { dev ->
             dev.onRetry = ::log
-            log("USB: ${dev.model} (${dev.blockCount * dev.blockSize / 1_000_000} MB)")
-            val uri = job.iso
-            if (uri == null) {
-                Flasher.format(dev, job.fileSystem, job.options.scheme, job.options.label, this)
-            } else {
-                UriSource.open(this, uri).use { Flasher.flash(it, dev, job.options, this) }
+            dev.shouldAbort = { FlashState.cancel }
+            val detach = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    @Suppress("DEPRECATION")
+                    val gone = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                    if (gone?.deviceName == job.device.deviceName) {
+                        dev.removed = true
+                        log(getString(R.string.err_removed_title))
+                    }
+                }
             }
-            dev.flush()
+            val filter = IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(detach, filter, Context.RECEIVER_NOT_EXPORTED)
+            else registerReceiver(detach, filter)
+
+            // Tells the user when the drive has gone quiet, instead of a frozen percentage.
+            val main = Handler(Looper.getMainLooper())
+            val watch = object : Runnable {
+                override fun run() {
+                    val quiet = (SystemClock.elapsedRealtime() - dev.lastAnswer) / 1000
+                    if (quiet >= 10) {
+                        FlashState.stage = getString(R.string.not_responding, quiet.toInt())
+                        FlashState.changed()
+                    }
+                    main.postDelayed(this, 2000)
+                }
+            }
+            main.postDelayed(watch, 2000)
+            try {
+                log("USB: ${dev.model} (${dev.blockCount * dev.blockSize / 1_000_000} MB)")
+                val uri = job.iso
+                if (uri == null) {
+                    Flasher.format(dev, job.fileSystem, job.options.scheme, job.options.label, this)
+                } else {
+                    UriSource.open(this, uri).use { Flasher.flash(it, dev, job.options, this) }
+                }
+                dev.flush()
+            } finally {
+                main.removeCallbacks(watch)
+                unregisterReceiver(detach)
+            }
         }
     }
 

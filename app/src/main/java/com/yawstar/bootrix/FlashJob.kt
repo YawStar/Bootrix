@@ -4,6 +4,7 @@ import android.hardware.usb.UsbDevice
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import com.yawstar.bootrix.core.ErrorKind
 import com.yawstar.bootrix.core.FileSystemType
 import com.yawstar.bootrix.core.FlashOptions
 
@@ -24,6 +25,8 @@ object FlashState {
     @Volatile var percent = 0
     private val lines = ArrayDeque<String>()
     var listener: (() -> Unit)? = null
+    /** Failure not yet shown to the user. */
+    @Volatile var failure: Pair<ErrorKind, String>? = null
     private val main = Handler(Looper.getMainLooper())
 
     fun log(s: String) {
@@ -39,6 +42,7 @@ object FlashState {
     fun reset() {
         synchronized(lines) { lines.clear() }
         cancel = false
+        failure = null
         stage = ""
         percent = 0
     }
