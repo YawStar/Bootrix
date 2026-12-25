@@ -1,0 +1,156 @@
+package com.yawstar.bootrix
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.hardware.usb.UsbManager
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import com.yawstar.bootrix.core.BootrixException
+import com.yawstar.bootrix.core.CancelledException
+import com.yawstar.bootrix.core.Flasher
+import com.yawstar.bootrix.core.Progress
+import com.yawstar.bootrix.core.RandomSource
+import com.yawstar.bootrix.usb.UsbBlockDevice
+import java.io.Closeable
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+
+class UriSource(private val pfd: ParcelFileDescriptor) : RandomSource, Closeable {
+    private val stream = FileInputStream(pfd.fileDescriptor)
+    private val channel = stream.channel
+    override val size: Long = pfd.statSize
+
+    init {
+        if (size <= 0) {
+            close()
+            throw BootrixException("Cannot read this file directly. Copy the ISO to internal storage first")
+        }
+    }
+
+    override fun read(pos: Long, buf: ByteArray, off: Int, len: Int) {
+        val b = ByteBuffer.wrap(buf, off, len)
+        var at = pos
+        while (b.hasRemaining()) {
+            val n = channel.read(b, at)
+            if (n < 0) throw BootrixException("Unexpected end of ISO file")
+            at += n
+        }
+    }
+
+    override fun close() {
+        stream.close()
+        pfd.close()
+    }
+
+    companion object {
+        fun open(service: android.content.Context, uri: Uri): UriSource = UriSource(
+            service.contentResolver.openFileDescriptor(uri, "r") ?: throw BootrixException("Cannot open the ISO")
+        )
+    }
+}
+
+class FlashService : Service(), Progress {
+    private var lastStage = ""
+    private var lastPercent = -1
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val job = FlashState.pending
+        if (job == null || FlashState.running) {
+            if (!FlashState.running) stopSelf()
+            return START_NOT_STICKY
+        }
+        FlashState.pending = null
+        FlashState.reset()
+        FlashState.running = true
+        startInForeground()
+
+        val wake = (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bootrix:flash")
+        wake.acquire(3 * 60 * 60 * 1000L)
+
+        Thread {
+            var result = getString(R.string.done)
+            try {
+                run(job)
+                FlashState.percent = 100
+            } catch (e: CancelledException) {
+                result = getString(R.string.cancelled)
+            } catch (e: Throwable) {
+                result = getString(R.string.failed, e.message ?: e.javaClass.simpleName)
+            } finally {
+                FlashState.running = false
+                FlashState.stage = result
+                FlashState.log(result)
+                if (wake.isHeld) wake.release()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                manager().notify(2, notification(result, 0, false))
+                stopSelf()
+            }
+        }.start()
+        return START_NOT_STICKY
+    }
+
+    private fun run(job: FlashJob) {
+        val usb = getSystemService(USB_SERVICE) as UsbManager
+        UsbBlockDevice.open(usb, job.device).use { dev ->
+            log("USB: ${dev.model} (${dev.blockCount * dev.blockSize / 1_000_000} MB)")
+            val uri = job.iso
+            if (uri == null) {
+                Flasher.format(dev, job.fileSystem, job.options.scheme, job.options.label, this)
+            } else {
+                UriSource.open(this, uri).use { Flasher.flash(it, dev, job.options, this) }
+            }
+            dev.flush()
+        }
+    }
+
+    override fun update(stage: String, done: Long, total: Long) {
+        val p = if (total > 0) (done * 100 / total).toInt() else 0
+        if (p == lastPercent && stage == lastStage) return
+        lastPercent = p
+        lastStage = stage
+        FlashState.stage = stage
+        FlashState.percent = p
+        FlashState.changed()
+        manager().notify(1, notification(stage, p, true))
+    }
+
+    override fun log(message: String) = FlashState.log(message)
+    override fun isCancelled() = FlashState.cancel
+
+    private fun manager() = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+
+    private fun notification(text: String, percent: Int, ongoing: Boolean): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val b = Notification.Builder(this, "flash")
+            .setSmallIcon(R.drawable.ic_stat_usb)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOnlyAlertOnce(true)
+            .setOngoing(ongoing)
+        if (ongoing) b.setProgress(100, percent, false)
+        return b.build()
+    }
+
+    private fun startInForeground() {
+        manager().createNotificationChannel(
+            NotificationChannel("flash", getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW)
+        )
+        val n = notification("…", 0, true)
+        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+        else startForeground(1, n)
+    }
+}

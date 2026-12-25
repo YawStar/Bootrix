@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Bootrix" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#6366F1</item>
+        <item name="android:colorPrimaryDark">#161B2E</item>
+        <item name="android:colorAccent">#22D3EE</item>
+        <item name="android:windowBackground">@color/navy</item>
+        <item name="android:statusBarColor">#161B2E</item>
+        <item name="android:navigationBarColor">#161B2E</item>
+    </style>
+</resources>

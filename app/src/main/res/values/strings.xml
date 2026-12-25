@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">Bootrix</string>
+    <string name="usb_drive">USB Drive</string>
+    <string name="refresh">Refresh</string>
+    <string name="no_usb">No USB drive (connect with OTG)</string>
+    <string name="flash_iso">Flash ISO</string>
+    <string name="format_only">Format only</string>
+    <string name="iso_image">ISO image</string>
+    <string name="no_iso">No ISO selected</string>
+    <string name="select_iso">Select ISO</string>
+    <string name="checking">Checking %1$s …</string>
+    <string name="not_bootable">Not a bootable ISO</string>
+    <string name="write_mode">Write mode</string>
+    <string name="mode_auto">Auto</string>
+    <string name="mode_dd">DD image (Etcher style)</string>
+    <string name="mode_windows">Windows installer (Rufus style)</string>
+    <string name="bypass">Windows 11: bypass TPM / Secure Boot / RAM</string>
+    <string name="verify">Verify after writing</string>
+    <string name="file_system">File system</string>
+    <string name="options">Options</string>
+    <string name="scheme">Partition scheme (Windows / Format)</string>
+    <string name="scheme_mbr">MBR — Legacy BIOS + UEFI</string>
+    <string name="scheme_gpt">GPT — UEFI only</string>
+    <string name="volume_label">Volume label (Windows / Format)</string>
+    <string name="start">START</string>
+    <string name="cancel">Cancel</string>
+    <string name="cancel_message">Stop now? The drive will be left unusable until you write it again.</string>
+    <string name="permission_denied">USB permission denied</string>
+    <string name="erase_title">Erase the drive?</string>
+    <string name="erase_message">ALL data on %1$s will be permanently deleted.</string>
+    <string name="erase">Erase and continue</string>
+    <string name="done">Done. You can unplug the drive.</string>
+    <string name="cancelled">Cancelled</string>
+    <string name="failed">Failed: %1$s</string>
+</resources>

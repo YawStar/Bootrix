@@ -1,0 +1,106 @@
+#!/bin/bash
+# Host tests for the core engine. Needs: kotlinc, nasm, dosfstools, exfatprogs, wimtools, genisoimage, mtools, qemu-system-x86
+set -e
+cd "$(dirname "$0")"
+ROOT=$(cd ../.. && pwd)
+W=$(mktemp -d)
+${KOTLINC:-kotlinc} -nowarn "$ROOT"/app/src/main/java/com/yawstar/bootrix/core/*.kt TestMain.kt -include-runtime -d "$W/t.jar"
+run() { java -jar "$W/t.jar" "$@"; }
+part() { dd if="$1" of="$W/part.img" bs=1M skip=1 status=none; }
+cd "$W"
+
+echo "== format"
+for spec in "FAT16 MBR 1G fsck.fat" "FAT16 MBR 8G fsck.fat" "FAT32 MBR 4G fsck.fat" "FAT32 GPT 40G fsck.fat" "EXFAT MBR 200M fsck.exfat" "EXFAT GPT 64G fsck.exfat"; do
+  set -- $spec
+  rm -f d.img; truncate -s $3 d.img
+  run format d.img $1 $2
+  # carve out the partition as a sparse file
+  size=$(sfdisk -l -o Sectors -q d.img | tail -1 | tr -d ' ')
+  dd if=d.img of=part.img bs=512 skip=2048 count=$size conv=sparse status=none
+  $4 -n part.img >fsck.log 2>&1 || { cat fsck.log; echo "FAIL $spec"; exit 1; }
+  echo "ok $spec"
+done
+
+echo "== windows-style ISO (UDF) to FAT32"
+mkdir -p iso/efi/boot iso/sources "iso/Long Folder Name/sub" payload
+python3 - <<'PY'
+import struct, os
+# Fake BOOTMGR: checks that all of itself was loaded, prints the result on COM1.
+size = 400 * 1024
+body = bytearray(os.urandom(size))
+import subprocess
+asm = f"""bits 16
+org 0
+    mov ax, 0x2000
+    mov ds, ax
+    xor ebx, ebx
+    mov ecx, {size // 4} - 64
+    mov ax, 0x2010
+.l: mov es, ax
+    add ebx, [es:0]
+    add ebx, [es:4]
+    add ebx, [es:8]
+    add ebx, [es:12]
+    inc ax
+    sub ecx, 4
+    jnz .l
+    mov si, good
+    cmp ebx, [0xFC]
+    je .p
+    mov si, bad
+.p: mov dx, 0x3F8
+.c: lodsb
+    test al, al
+    jz .h
+    out dx, al
+    jmp .c
+.h: hlt
+    jmp .h
+good: db "BOOTMGR_LOADED_OK", 10, 0
+bad: db "BOOTMGR_CORRUPT", 10, 0
+"""
+open("m.asm", "w").write(asm)
+subprocess.run(["nasm", "-f", "bin", "m.asm", "-o", "m.bin"], check=True)
+code = open("m.bin", "rb").read()
+assert len(code) < 0xFC
+body[:len(code)] = code
+total = sum(struct.unpack("<%dI" % ((size - 256) // 4), bytes(body[256:]))) & 0xffffffff
+body[0xFC:0x100] = struct.pack("<I", total)
+open("iso/bootmgr", "wb").write(body)
+PY
+head -c 3000000 /dev/urandom > iso/sources/boot.wim
+head -c 100000 /dev/urandom > iso/efi/boot/bootx64.efi
+for i in $(seq 1 300); do echo $i > "iso/Long Folder Name/sub/a rather long file name $i.txt"; done
+: > iso/sources/empty.dat
+for i in 1 2 3 4; do head -c 600000 /dev/urandom > payload/f$i; done
+wimlib-imagex capture payload iso/sources/install.wim --compress=maximum >/dev/null
+genisoimage -quiet -udf -o win.iso iso
+rm -f d.img; truncate -s 1G d.img
+run flash win.iso d.img MBR
+part d.img
+fsck.fat -n part.img >fsck.log || { cat fsck.log; exit 1; }
+mkdir out; MTOOLS_SKIP_CHECK=1 mcopy -s -n -i part.img '::*' out/
+diff -r iso out -x autounattend.xml && echo "ok files identical"
+python3 -c "import xml.dom.minidom as m; m.parse('out/autounattend.xml')" && echo "ok autounattend.xml well-formed"
+
+echo "== BIOS boot in QEMU"
+timeout 30 qemu-system-x86_64 -drive file=d.img,format=raw -m 128 -display none -serial file:serial.log || true
+grep BOOTMGR serial.log && grep -q BOOTMGR_LOADED_OK serial.log
+
+echo "== WIM split"
+mkdir parts
+run split iso/sources/install.wim parts 1500000
+ls -l parts | tail -n +2 | awk '{print "  "$5, $9}'
+wimlib-imagex verify parts/install.swm --ref="parts/*.swm" >verify.log 2>&1 || { cat verify.log; exit 1; }
+wimlib-imagex apply parts/install.swm 1 applied --ref="parts/*.swm" >/dev/null
+diff -r payload applied && echo "ok split WIM applies cleanly"
+
+echo "== DD mode + verify"
+head -c 5000000 /dev/urandom > h.iso
+python3 -c "
+f=open('h.iso','r+b'); f.seek(446); f.write(bytes([0x80,0,0,0,0x17])+bytes(11)); f.seek(510); f.write(b'\x55\xaa')"
+rm -f d.img; truncate -s 100M d.img
+run flash h.iso d.img MBR
+cmp -n 5000000 h.iso d.img && echo "ok raw copy"
+echo "ALL TESTS PASSED"
+rm -rf "$W"

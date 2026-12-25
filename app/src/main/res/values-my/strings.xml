@@ -1,0 +1,34 @@
+<resources>
+    <string name="usb_drive">USB Drive</string>
+    <string name="refresh">ပြန်ရှာမည်</string>
+    <string name="no_usb">USB မတွေ့ပါ (OTG ဖြင့် ချိတ်ပါ)</string>
+    <string name="flash_iso">ISO ရေးမည်</string>
+    <string name="format_only">Format သာ</string>
+    <string name="iso_image">ISO ဖိုင်</string>
+    <string name="no_iso">ISO မရွေးရသေးပါ</string>
+    <string name="select_iso">ISO ရွေးမည်</string>
+    <string name="checking">%1$s ကို စစ်နေသည် …</string>
+    <string name="not_bootable">Boot မရနိုင်သော ISO</string>
+    <string name="write_mode">ရေးနည်း</string>
+    <string name="mode_auto">Auto</string>
+    <string name="mode_dd">DD image (Etcher ပုံစံ)</string>
+    <string name="mode_windows">Windows installer (Rufus ပုံစံ)</string>
+    <string name="bypass">Windows 11: TPM / Secure Boot / RAM bypass</string>
+    <string name="verify">ရေးပြီးလျှင် ပြန်စစ်မည်</string>
+    <string name="file_system">File system</string>
+    <string name="options">ရွေးချယ်စရာများ</string>
+    <string name="scheme">Partition scheme (Windows / Format)</string>
+    <string name="scheme_mbr">MBR — Legacy BIOS + UEFI</string>
+    <string name="scheme_gpt">GPT — UEFI သာ</string>
+    <string name="volume_label">Volume label (Windows / Format)</string>
+    <string name="start">စတင်မည်</string>
+    <string name="cancel">ရပ်မည်</string>
+    <string name="cancel_message">ရပ်မလား။ ပြန်မရေးမချင်း USB ကို သုံး၍ရမည် မဟုတ်ပါ။</string>
+    <string name="permission_denied">USB ခွင့်ပြုချက် မရပါ</string>
+    <string name="erase_title">USB ကို ဖျက်မည်လား</string>
+    <string name="erase_message">%1$s ပေါ်ရှိ data အားလုံး အပြီးပျက်ပါမည်။</string>
+    <string name="erase">ဖျက်ပြီး ဆက်လုပ်မည်</string>
+    <string name="done">ပြီးပါပြီ။ USB ဖြုတ်နိုင်ပါပြီ။</string>
+    <string name="cancelled">ရပ်လိုက်ပါပြီ</string>
+    <string name="failed">မအောင်မြင်ပါ: %1$s</string>
+</resources>

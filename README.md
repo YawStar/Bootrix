@@ -1,0 +1,48 @@
+# Bootrix USB Creator 0.0.1
+**Create. Flash. Boot.** — YawStar / YawHackka — `com.yawstar.bootrix`
+
+Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကို bootable လုပ်ပေးသော app။
+
+## Android Studio တွင် ဖွင့်နည်း
+1. zip ကို ဖြည်ပါ → **File > Open** → `Bootrix` folder
+2. Gradle sync ပြီးအောင် စောင့်ပါ (ပထမအကြိမ် internet လိုသည်)။ SDK Platform 34 တောင်းလျှင် install လုပ်ပါ
+3. ဖုန်းချိတ်ပြီး **Run** (emulator တွင် USB OTG မစမ်းနိုင်ပါ)
+
+## Version တိုးနည်း
+`version.properties` ထဲက `PATCH` ကို တိုးပါ သို့မဟုတ် `gradlew bumpPatch` ကို run ပါ (0.0.1 → 0.0.2)။
+
+## 0.0.1 တွင် ပါဝင်သည်များ
+| လုပ်ဆောင်ချက် | အခြေအနေ |
+|---|---|
+| Linux hybrid ISO → DD write + SHA-256 verify (Etcher ပုံစံ) | ပါ |
+| Windows ISO → FAT32, install.wim > 4GB ကို .swm ခွဲ (Rufus ပုံစံ) | ပါ |
+| MBR (Legacy BIOS + UEFI) / GPT (UEFI) | ပါ |
+| Windows 11 TPM / Secure Boot / RAM bypass (clean install) | ပါ |
+| Format: FAT16, FAT32, exFAT | ပါ |
+| Format: NTFS | **မပါသေး** |
+| Ventoy mode (multi-ISO) | **မပါသေး** |
+
+## ကန့်သတ်ချက်များ
+- FAT (FAT16) partition သည် အများဆုံး ~2GB။
+- 512-byte sector drive သာ။ Card reader များတွင် ပထမ slot သာ။
+- Windows 7: ISO တွင် UEFI boot file မပါလျှင် Legacy BIOS သာ။ USB 3.0 driver မပါသဖြင့် စက်သစ်များတွင် USB 2.0 port သုံးပါ။
+- `install.esd` 4GB ကျော်လျှင် မရပါ။
+- Linux ISO ကို DD ရေးလျှင် partition scheme/label ရွေးချက် မသက်ရောက်ပါ (ISO ထဲကအတိုင်း ဖြစ်သည်)။
+- ISO ဖိုင်ကို ဖုန်း storage ထဲ ထားပါ (cloud ဖိုင် တိုက်ရိုက် မရ)။
+
+## စမ်းသပ်ပြီး / မစမ်းရသေး
+- ပြီး (PC ပေါ်တွင် disk image ဖြင့်): FAT/exFAT fsck, ISO → FAT32 ဖိုင်တူညီမှု, WIM split (wimlib), DD verify,
+  BIOS boot code ကို QEMU တွင် **စမ်းသပ်ရန် အတု BOOTMGR** ဖြင့် load လုပ်ခြင်း။
+- မစမ်းရသေး: USB driver ကို ဖုန်း/USB အစစ်ဖြင့်, Windows ISO အစစ် boot/install, UEFI boot, TPM bypass, UI။
+
+## Code ဖွဲ့စည်းပုံ
+- `app/.../core/` – Android မမှီခိုသော engine (partition, FAT, exFAT, ISO/UDF, WIM, Windows, DD)
+- `app/.../usb/` – USB Mass Storage (Bulk-Only + SCSI) driver
+- `tools/boot/` – MBR / FAT32 boot sector assembly (`python3 gen.py`)
+- `tools/test/run.sh` – engine test (Linux)
+
+## Roadmap
+- 0.0.2: ဖုန်း/USB အစစ် စမ်းသပ်မှုမှ တွေ့သော bug များ
+- နောက်ပိုင်း: NTFS format (ntfs-3g, NDK), Ventoy install mode, Win7 UEFI, ISO checksum
+
+Rufus, Etcher, Ventoy တို့၏ အလုပ်လုပ်ပုံကို အခြေခံထားပြီး ၎င်းတို့၏ code ကို မကူးထားပါ။

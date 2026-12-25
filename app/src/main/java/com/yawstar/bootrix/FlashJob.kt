@@ -1,0 +1,47 @@
+package com.yawstar.bootrix
+
+import android.hardware.usb.UsbDevice
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import com.yawstar.bootrix.core.FileSystemType
+import com.yawstar.bootrix.core.FlashOptions
+
+/** What the user asked for. [iso] == null means "format only". */
+class FlashJob(
+    val device: UsbDevice,
+    val iso: Uri?,
+    val options: FlashOptions,
+    val fileSystem: FileSystemType
+)
+
+/** State shared between the service and the activity (same process). */
+object FlashState {
+    @Volatile var pending: FlashJob? = null
+    @Volatile var running = false
+    @Volatile var cancel = false
+    @Volatile var stage = ""
+    @Volatile var percent = 0
+    private val lines = ArrayDeque<String>()
+    var listener: (() -> Unit)? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    fun log(s: String) {
+        synchronized(lines) {
+            lines.addLast(s)
+            while (lines.size > 200) lines.removeFirst()
+        }
+        changed()
+    }
+
+    fun logText(): String = synchronized(lines) { lines.joinToString("\n") }
+
+    fun reset() {
+        synchronized(lines) { lines.clear() }
+        cancel = false
+        stage = ""
+        percent = 0
+    }
+
+    fun changed() { main.post { listener?.invoke() } }
+}

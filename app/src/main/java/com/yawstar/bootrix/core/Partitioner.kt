@@ -1,0 +1,107 @@
+package com.yawstar.bootrix.core
+
+import java.security.SecureRandom
+import java.util.UUID
+import java.util.zip.CRC32
+
+enum class PartitionScheme { MBR, GPT }
+enum class FileSystemType(val label: String, val mbrType: Int) {
+    FAT16("FAT (FAT16)", 0x0E),
+    FAT32("FAT32", 0x0C),
+    EXFAT("exFAT", 0x07)
+}
+
+data class Partition(val startLba: Long, val sectors: Long)
+
+object Partitioner {
+    private const val START = 2048L
+    private const val BASIC_DATA = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7"
+
+    /** Wipes old partition structures and writes a table with one partition. */
+    fun create(
+        dev: BlockDevice, scheme: PartitionScheme, type: FileSystemType,
+        bootable: Boolean, mbrCode: ByteArray?
+    ): Partition {
+        if (dev.blockSize != 512) throw BootrixException("Only 512-byte sector drives are supported")
+        val total = dev.blockCount
+        if (total < 65536) throw BootrixException("Drive is too small")
+        dev.zero(0, START)
+        dev.zero(total - START, START)
+
+        var sectors = (if (scheme == PartitionScheme.GPT) total - START - 34 else total - START)
+        sectors = sectors / START * START
+        sectors = minOf(sectors, 0xFFFFFFFFL - START)
+        // FAT16 tops out at 2 GiB with 32 KiB clusters.
+        if (type == FileSystemType.FAT16) sectors = minOf(sectors, 4_000_000L / START * START)
+        val part = Partition(START, sectors)
+        if (scheme == PartitionScheme.MBR) writeMbr(dev, part, type, bootable, mbrCode)
+        else writeGpt(dev, part)
+        return part
+    }
+
+    private fun writeMbr(dev: BlockDevice, p: Partition, type: FileSystemType, bootable: Boolean, code: ByteArray?) {
+        val mbr = ByteArray(512)
+        code?.copyInto(mbr, 0, 0, minOf(code.size, 440))
+        mbr.put32(440, SecureRandom().nextInt().toLong() and 0xFFFFFFFFL)
+        entry(mbr, 446, if (bootable) 0x80 else 0, type.mbrType, p.startLba, p.sectors)
+        mbr.put16(510, 0xAA55)
+        dev.writeSector(0, mbr)
+    }
+
+    private fun entry(b: ByteArray, o: Int, status: Int, type: Int, start: Long, count: Long) {
+        b.put8(o, status)
+        b.put8(o + 1, 0xFE); b.put8(o + 2, 0xFF); b.put8(o + 3, 0xFF)
+        b.put8(o + 4, type)
+        b.put8(o + 5, 0xFE); b.put8(o + 6, 0xFF); b.put8(o + 7, 0xFF)
+        b.put32(o + 8, start)
+        b.put32(o + 12, count)
+    }
+
+    private fun guid(b: ByteArray, o: Int, u: UUID) {
+        val hi = u.mostSignificantBits
+        b.put32(o, hi ushr 32)
+        b.put16(o + 4, (hi ushr 16).toInt())
+        b.put16(o + 6, hi.toInt())
+        for (i in 0 until 8) b[o + 8 + i] = (u.leastSignificantBits ushr (56 - 8 * i)).toByte()
+    }
+
+    private fun crc(b: ByteArray, len: Int = b.size): Long = CRC32().apply { update(b, 0, len) }.value
+
+    private fun writeGpt(dev: BlockDevice, p: Partition) {
+        val total = dev.blockCount
+        val pmbr = ByteArray(512)
+        entry(pmbr, 446, 0, 0xEE, 1, minOf(total - 1, 0xFFFFFFFFL))
+        pmbr.put16(510, 0xAA55)
+
+        val entries = ByteArray(128 * 128)
+        guid(entries, 0, UUID.fromString(BASIC_DATA))
+        guid(entries, 16, UUID.randomUUID())
+        entries.put64(32, p.startLba)
+        entries.put64(40, p.startLba + p.sectors - 1)
+        "Bootrix".forEachIndexed { i, c -> entries.put16(56 + i * 2, c.code) }
+
+        val diskId = UUID.randomUUID()
+        fun header(self: Long, other: Long, entryLba: Long): ByteArray {
+            val h = ByteArray(512)
+            h.putAscii(0, "EFI PART")
+            h.put32(8, 0x00010000)
+            h.put32(12, 92)
+            h.put64(24, self)
+            h.put64(32, other)
+            h.put64(40, 34)
+            h.put64(48, total - 34)
+            guid(h, 56, diskId)
+            h.put64(72, entryLba)
+            h.put32(80, 128)
+            h.put32(84, 128)
+            h.put32(88, crc(entries))
+            h.put32(16, crc(h, 92))
+            return h
+        }
+        dev.writeSector(0, pmbr)
+        dev.writeSector(1, header(1, total - 1, 2))
+        dev.writeSector(2, entries)
+        dev.writeSector(total - 33, entries)
+        dev.writeSector(total - 1, header(total - 1, 1, total - 33))
+    }
+}

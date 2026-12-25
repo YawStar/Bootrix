@@ -1,0 +1,384 @@
+package com.yawstar.bootrix
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.text.InputFilter
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import com.yawstar.bootrix.core.FileSystemType
+import com.yawstar.bootrix.core.FlashOptions
+import com.yawstar.bootrix.core.Flasher
+import com.yawstar.bootrix.core.IsoInfo
+import com.yawstar.bootrix.core.PartitionScheme
+import com.yawstar.bootrix.core.WriteMode
+import com.yawstar.bootrix.usb.UsbBlockDevice
+
+private val PRIMARY = Color.parseColor("#6366F1")
+private val CYAN = Color.parseColor("#22D3EE")
+private val SILVER = Color.parseColor("#C0C7D1")
+private val NAVY = Color.parseColor("#161B2E")
+private val CARD = Color.parseColor("#1F2640")
+
+private const val ACTION_PERMISSION = "com.yawstar.bootrix.USB_PERMISSION"
+private const val PICK_ISO = 1
+
+class MainActivity : Activity() {
+    private lateinit var usb: UsbManager
+    private var devices: List<UsbDevice> = emptyList()
+    private var isoUri: Uri? = null
+    private var isoInfo: IsoInfo? = null
+
+    private lateinit var deviceSpinner: Spinner
+    private lateinit var actionGroup: RadioGroup
+    private lateinit var flashCard: LinearLayout
+    private lateinit var formatCard: LinearLayout
+    private lateinit var isoText: TextView
+    private lateinit var modeSpinner: Spinner
+    private lateinit var schemeSpinner: Spinner
+    private lateinit var fsSpinner: Spinner
+    private lateinit var labelEdit: EditText
+    private lateinit var bypass: CheckBox
+    private lateinit var verify: CheckBox
+    private lateinit var start: Button
+    private lateinit var progress: ProgressBar
+    private lateinit var status: TextView
+    private lateinit var logView: TextView
+
+    private val idFlash = View.generateViewId()
+    private val idFormat = View.generateViewId()
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == ACTION_PERMISSION) {
+                if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) confirm()
+                else toast(getString(R.string.permission_denied))
+            } else refreshDevices()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        usb = getSystemService(USB_SERVICE) as UsbManager
+        buildUi()
+
+        val filter = IntentFilter(ACTION_PERMISSION).apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(receiver, filter)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+
+        savedInstanceState?.getString("iso")?.let { setIso(Uri.parse(it)) }
+        refreshDevices()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        isoUri?.let { outState.putString("iso", it.toString()) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        FlashState.listener = { render() }
+        render()
+    }
+
+    override fun onPause() {
+        FlashState.listener = null
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(receiver)
+        super.onDestroy()
+    }
+
+    // ---- UI ----
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int = 14) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun text(s: CharSequence, size: Float = 14f, color: Int = Color.WHITE) = TextView(this).apply {
+        text = s
+        textSize = size
+        setTextColor(color)
+        setPadding(0, dp(4), 0, dp(4))
+    }
+
+    private fun card(parent: LinearLayout, title: Int): LinearLayout {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(CARD)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        c.addView(text(getString(title), 13f, CYAN).apply { typeface = Typeface.DEFAULT_BOLD })
+        parent.addView(c, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        return c
+    }
+
+    private fun button(s: Int, color: Int, onClick: () -> Unit) = Button(this).apply {
+        text = getString(s)
+        isAllCaps = false
+        setTextColor(Color.WHITE)
+        background = rounded(color, 10)
+        setOnClickListener { onClick() }
+    }
+
+    private fun spinner(items: List<String>) = Spinner(this).apply {
+        adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
+        minimumHeight = dp(48)
+    }
+
+    private fun check(s: Int, on: Boolean) = CheckBox(this).apply {
+        text = getString(s)
+        isChecked = on
+        setTextColor(Color.WHITE)
+        buttonTintList = ColorStateList.valueOf(CYAN)
+    }
+
+    private fun radio(s: Int, viewId: Int) = RadioButton(this).apply {
+        id = viewId
+        text = getString(s)
+        setTextColor(Color.WHITE)
+        buttonTintList = ColorStateList.valueOf(CYAN)
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(24))
+        }
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        root.addView(text("Bootrix", 30f, PRIMARY).apply { typeface = Typeface.DEFAULT_BOLD })
+        root.addView(text("Create. Flash. Boot.  •  v$version  •  YawStar", 13f, SILVER))
+
+        val usbCard = card(root, R.string.usb_drive)
+        deviceSpinner = spinner(emptyList())
+        usbCard.addView(deviceSpinner)
+        usbCard.addView(button(R.string.refresh, CARD_BUTTON) { refreshDevices() })
+
+        actionGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        actionGroup.addView(radio(R.string.flash_iso, idFlash))
+        actionGroup.addView(radio(R.string.format_only, idFormat))
+        root.addView(actionGroup)
+
+        flashCard = card(root, R.string.iso_image)
+        isoText = text(getString(R.string.no_iso), 14f, SILVER)
+        flashCard.addView(isoText)
+        flashCard.addView(button(R.string.select_iso, PRIMARY) { pickIso() })
+        flashCard.addView(text(getString(R.string.write_mode), 12f, SILVER))
+        modeSpinner = spinner(
+            listOf(getString(R.string.mode_auto), getString(R.string.mode_dd), getString(R.string.mode_windows))
+        )
+        flashCard.addView(modeSpinner)
+        bypass = check(R.string.bypass, false)
+        verify = check(R.string.verify, true)
+        flashCard.addView(bypass)
+        flashCard.addView(verify)
+
+        formatCard = card(root, R.string.file_system)
+        fsSpinner = spinner(FileSystemType.values().map { it.label })
+        fsSpinner.setSelection(1)
+        formatCard.addView(fsSpinner)
+
+        val common = card(root, R.string.options)
+        common.addView(text(getString(R.string.scheme), 12f, SILVER))
+        schemeSpinner = spinner(listOf(getString(R.string.scheme_mbr), getString(R.string.scheme_gpt)))
+        common.addView(schemeSpinner)
+        common.addView(text(getString(R.string.volume_label), 12f, SILVER))
+        labelEdit = EditText(this).apply {
+            setText("BOOTRIX")
+            setTextColor(Color.WHITE)
+            isSingleLine = true
+            filters = arrayOf(InputFilter.LengthFilter(11))
+        }
+        common.addView(labelEdit)
+
+        start = button(R.string.start, PRIMARY) { if (FlashState.running) cancelJob() else begin() }
+        root.addView(start, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(16) })
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = ColorStateList.valueOf(CYAN)
+        }
+        root.addView(progress)
+        status = text("", 14f, CYAN)
+        root.addView(status)
+        logView = text("", 11f, SILVER).apply { typeface = Typeface.MONOSPACE }
+        root.addView(logView)
+
+        actionGroup.setOnCheckedChangeListener { _, id ->
+            flashCard.visibility = if (id == idFlash) View.VISIBLE else View.GONE
+            formatCard.visibility = if (id == idFormat) View.VISIBLE else View.GONE
+        }
+        actionGroup.check(idFlash)
+        modeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = updateChecks()
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(NAVY)
+            addView(root, ViewGroup.LayoutParams(-1, -2))
+        })
+    }
+
+    private fun windowsMode(): Boolean = when (modeSpinner.selectedItemPosition) {
+        1 -> false
+        2 -> true
+        else -> isoInfo?.isWindows == true
+    }
+
+    private fun updateChecks() {
+        val win = windowsMode()
+        bypass.visibility = if (win) View.VISIBLE else View.GONE
+        verify.visibility = if (win) View.GONE else View.VISIBLE
+    }
+
+    private fun render() {
+        progress.progress = FlashState.percent
+        status.text = if (FlashState.running) "${FlashState.stage}  ${FlashState.percent}%" else FlashState.stage
+        logView.text = FlashState.logText().lines().takeLast(40).joinToString("\n")
+        start.text = getString(if (FlashState.running) R.string.cancel else R.string.start)
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    // ---- actions ----
+
+    private fun refreshDevices() {
+        devices = usb.deviceList.values.filter { UsbBlockDevice.storageInterface(it) != null }
+        val names = if (devices.isEmpty()) listOf(getString(R.string.no_usb)) else devices.map {
+            "${it.manufacturerName ?: "USB"} ${it.productName ?: "Storage"}"
+        }
+        deviceSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
+    }
+
+    private fun pickIso() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        startActivityForResult(i, PICK_ISO)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (requestCode == PICK_ISO && resultCode == RESULT_OK) setIso(uri)
+    }
+
+    private fun setIso(uri: Uri) {
+        isoUri = uri
+        isoInfo = null
+        var name = uri.lastPathSegment ?: "ISO"
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) name = it.getString(0)
+            }
+        } catch (e: Exception) {
+            // The name is only cosmetic.
+        }
+        isoText.text = getString(R.string.checking, name)
+        Thread {
+            val result = runCatching { UriSource.open(this, uri).use { it.size to Flasher.inspect(it) } }
+            runOnUiThread {
+                if (isoUri != uri) return@runOnUiThread
+                result.onSuccess { (size, info) ->
+                    isoInfo = info
+                    val kind = when {
+                        info.isWindows -> "Windows"
+                        info.isHybrid -> "Linux / hybrid"
+                        else -> getString(R.string.not_bootable)
+                    }
+                    isoText.text = "$name\n${size / 1_000_000} MB  •  $kind"
+                    updateChecks()
+                }.onFailure {
+                    isoUri = null
+                    isoText.text = it.message
+                }
+            }
+        }.start()
+    }
+
+    private fun selectedDevice(): UsbDevice? = devices.getOrNull(deviceSpinner.selectedItemPosition)
+
+    private fun begin() {
+        val device = selectedDevice() ?: return toast(getString(R.string.no_usb))
+        if (actionGroup.checkedRadioButtonId == idFlash && isoInfo == null) return toast(getString(R.string.no_iso))
+        if (usb.hasPermission(device)) return confirm()
+        val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        val intent = Intent(ACTION_PERMISSION).setPackage(packageName)
+        usb.requestPermission(device, PendingIntent.getBroadcast(this, 0, intent, flags))
+    }
+
+    private fun confirm() {
+        val device = selectedDevice() ?: return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.erase_title)
+            .setMessage(getString(R.string.erase_message, deviceSpinner.selectedItem.toString()))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.erase) { _, _ -> launch(device) }
+            .show()
+    }
+
+    private fun launch(device: UsbDevice) {
+        if (FlashState.running) return
+        val format = actionGroup.checkedRadioButtonId == idFormat
+        val iso = if (format) null else isoUri ?: return
+        val options = FlashOptions(
+            mode = WriteMode.values()[modeSpinner.selectedItemPosition],
+            scheme = PartitionScheme.values()[schemeSpinner.selectedItemPosition],
+            bypassWin11 = windowsMode() && bypass.isChecked,
+            verify = verify.isChecked,
+            label = labelEdit.text.toString().ifBlank { "BOOTRIX" }
+        )
+        FlashState.pending = FlashJob(device, iso, options, FileSystemType.values()[fsSpinner.selectedItemPosition])
+        startForegroundService(Intent(this, FlashService::class.java))
+    }
+
+    private fun cancelJob() {
+        AlertDialog.Builder(this)
+            .setMessage(R.string.cancel_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.cancel) { _, _ -> FlashState.cancel = true }
+            .show()
+    }
+}
+
+private val CARD_BUTTON = Color.parseColor("#313A5C")
