@@ -18,7 +18,7 @@ object Settings {
     fun set(c: Context, key: String, value: Int) = prefs(c).edit().putInt(key, value).apply()
 
     /** Changes when any choice changes, so that an open screen knows to rebuild. */
-    fun signature(c: Context) = "${mode(c)}/${theme(c)}/${language(c)}"
+    fun signature(c: Context) = "${mode(c)}/${theme(c)}/${language(c)}/${VentoyStore.selected(c).version}"
 
     /** The context to read strings from, honouring the language choice. */
     fun localized(base: Context): Context {

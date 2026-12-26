@@ -25,7 +25,6 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.InputFilter
 import android.view.Gravity
-import com.yawstar.bootrix.core.Ventoy
 import com.yawstar.bootrix.core.PartitionSpec
 import android.text.InputType
 import android.text.SpannableString
@@ -421,8 +420,8 @@ class MainActivity : Activity() {
         flashCard.addView(verify)
 
         ventoyCard = card(root, R.string.ventoy_title)
-        ventoyCard.addView(text(getString(R.string.ventoy_short, Ventoy.VERSION), 13f, p.text))
-        val about = text(getString(R.string.ventoy_about, Ventoy.VERSION), 13f, p.muted).apply { visibility = View.GONE }
+        ventoyCard.addView(text(getString(R.string.ventoy_short, VentoyStore.selected(this).version), 13f, p.text))
+        val about = text(getString(R.string.ventoy_about, VentoyStore.selected(this).version), 13f, p.muted).apply { visibility = View.GONE }
         val more = text(getString(R.string.more_info) + "  ▾", 13f, p.accent).apply {
             setPadding(0, dp(10), 0, dp(6))
             isClickable = true

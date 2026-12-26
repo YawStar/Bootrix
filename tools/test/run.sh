@@ -47,7 +47,8 @@ if [ -n "$VENTOY_TGZ" ]; then
   mkdir vc
   for spec in "MBR 8G" "GPT 64G"; do
     set -- $spec; rm -f d.img; truncate -s $2 d.img
-    run ventoy d.img $1 vc "file://$VENTOY_TGZ" >/dev/null
+    # The first address fails, as a blocked GitHub would.
+    run ventoy d.img $1 vc "file:///nonexistent" "file://$VENTOY_TGZ" >/dev/null
     read s1 n1 s2 n2 <<<"$(sfdisk -q -l -o Start,Sectors d.img | tail -2 | xargs)"
     [ $s1 = 2048 ] && [ $n2 = 65536 ] && [ $((s2 % 8)) = 0 ]
     dd if=d.img of=p1.img bs=512 skip=$s1 count=$n1 conv=sparse status=none
@@ -58,6 +59,12 @@ if [ -n "$VENTOY_TGZ" ]; then
     echo "ok Ventoy $1 layout and summary"
   done
   rm -f d.img p1.img efi.img
+  mkdir vi
+  echo "$(sha256sum "$VENTOY_TGZ" | cut -d' ' -f1)  ventoy-1.1.19-linux.tar.gz" >sum.txt
+  echo '{"url":"x","tag_name": "v1.1.19","name":"y"}' >rel.json
+  want=$'import 1.1.19 [ventoy-1.1.19-linux.tar.gz]\nrefused 1\ntrue\n1.1.19'
+  [ "$(run ventoyfile "$VENTOY_TGZ" vi sum.txt rel.json)" = "$want" ] || { echo "FAIL Ventoy file import"; exit 1; }
+  echo "ok Ventoy file import and release parsing"
 else
   echo "skipped: set VENTOY_TGZ to the official ventoy linux archive"
 fi

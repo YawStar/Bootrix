@@ -153,7 +153,7 @@
     <string name="ventoy">Ventoy</string>
     <string name="ventoy_title">Ventoy multi-boot</string>
     <string name="ventoy_about">Installs Ventoy %1$s. After that you only copy ISO files to the drive and pick one from a menu at boot.\n\nThe first time, about 20 MB is downloaded from Ventoy\'s official GitHub release and checked before the drive is touched.\n\nVentoy is a separate program by its own author, licensed GPLv3+ (ventoy.net). It is not part of Bootrix.</string>
-    <string name="work_ventoy">Installing Ventoy…</string>
+    <string name="work_ventoy">Preparing USB…</string>
     <string name="erase_title_ventoy">Erase drive and install Ventoy?</string>
     <string name="erase_action_ventoy">Erase and install</string>
     <string name="ventoy_done_title">Ventoy installed</string>
@@ -167,4 +167,17 @@
     <string name="less_info">Less</string>
     <string name="no_partition">Not formatted</string>
     <string name="free_of">%1$s free of %2$s</string>
+    <string name="ventoy_settings">Ventoy version and file</string>
+    <string name="tested">tested with Bootrix</string>
+    <string name="untested">not tested with Bootrix</string>
+    <string name="vtoy_file">Download / downloaded file</string>
+    <string name="vtoy_none">Not downloaded. Tap to download.</string>
+    <string name="vtoy_pick">Choose the file from the phone</string>
+    <string name="vtoy_update">Check for a Ventoy update</string>
+    <string name="vtoy_reset">Return to the tested version</string>
+    <string name="vtoy_delete">Delete the downloaded file</string>
+    <string name="vtoy_ready">Ventoy file is ready.</string>
+    <string name="vtoy_new">Ventoy %1$s is available. Bootrix was tested with %2$s, so the new one may not install correctly.\n\nDrives already made are not changed.</string>
+    <string name="vtoy_use">Use it</string>
+    <string name="vtoy_note">If GitHub is blocked where you are, Bootrix also tries SourceForge. If both fail, use a VPN, or get the Linux archive (linux.tar.gz) from someone and choose it above. The file is checked with SHA-256, so a changed file is refused.</string>
 </resources>

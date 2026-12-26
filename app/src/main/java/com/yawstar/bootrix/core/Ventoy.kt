@@ -18,17 +18,32 @@ import java.util.zip.GZIPInputStream
  * images are copied to the drive unchanged. The partitioning code here is our own.
  */
 object Ventoy {
+    /** The version this app was tested with. */
     const val VERSION = "1.1.19"
-    const val URL_LINUX = "https://github.com/ventoy/Ventoy/releases/download/v$VERSION/ventoy-$VERSION-linux.tar.gz"
-    /** Of that file, as published with the release. A different file is refused. */
+    /** Of its linux.tar.gz, as published with the release. */
     const val SHA256 = "7eaa775fc5ecaef75ee81b5f0e98c976560db8e1d4032190ea8d70144da1e4a9"
+
+    /** A release the user may install, and the checksum its archive must have. */
+    class Release(val version: String, val sha256: String)
+
+    val TESTED = Release(VERSION, SHA256)
+
+    private const val GITHUB = "https://github.com/ventoy/Ventoy/releases/download"
+
+    fun fileName(version: String) = "ventoy-$version-linux.tar.gz"
+
+    /** GitHub first; SourceForge, which Ventoy's site also points to, where GitHub is blocked. */
+    fun urls(version: String) = listOf(
+        "$GITHUB/v$version/${fileName(version)}",
+        "https://sourceforge.net/projects/ventoy/files/v$version/${fileName(version)}/download"
+    )
 
     private const val FIRST = 2048L
     /** The VTOYEFI partition is always 32 MiB. */
     private const val EFI_SECTORS = 65536L
 
     /** The three pieces of the release that go onto the drive. */
-    class Files(val boot: ByteArray, val core: ByteArray, val efi: ByteArray)
+    class Files(val version: String, val boot: ByteArray, val core: ByteArray, val efi: ByteArray)
 
     private fun sha256(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -43,43 +58,113 @@ object Ventoy {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** Returns the verified release, downloading it into [dir] unless it is already there. */
-    fun fetch(dir: File, progress: Progress, url: String = URL_LINUX, expected: String = SHA256): File {
-        val target = File(dir, "ventoy-$VERSION-linux.tar.gz")
-        if (target.isFile && sha256(target) == expected) return target
-        val part = File(dir, target.name + ".part")
-        try {
-            val link = URL(url).openConnection()
-            link.connectTimeout = 20_000
-            link.readTimeout = 30_000
-            if (link is HttpURLConnection && link.responseCode != 200)
-                throw IOException("HTTP ${link.responseCode}")
-            val total = link.contentLength.toLong()
-            link.getInputStream().use { input ->
-                part.outputStream().use { out ->
-                    val buf = ByteArray(1 shl 16)
-                    var done = 0L
-                    while (true) {
-                        progress.checkCancel()
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        done += n
-                        if (done > 100_000_000) throw IOException("The download is far too large")
-                        progress.update("Downloading", done, maxOf(total, done))
-                    }
-                }
+    /** Copies [input] to [out], refusing anything far larger than a Ventoy archive. */
+    private fun save(input: InputStream, out: File, total: Long, stage: String, progress: Progress) {
+        out.outputStream().use { o ->
+            val buf = ByteArray(1 shl 16)
+            var done = 0L
+            while (true) {
+                progress.checkCancel()
+                val n = input.read(buf)
+                if (n < 0) break
+                o.write(buf, 0, n)
+                done += n
+                if (done > 100_000_000) throw IOException("the file is far too large")
+                progress.update(stage, done, maxOf(total, done))
             }
-            if (sha256(part) != expected)
-                throw BootrixException("The downloaded Ventoy file failed the SHA-256 check")
-            target.delete()
-            if (!part.renameTo(target)) throw IOException("Cannot save the download")
+        }
+    }
+
+    /** Moves a verified download into place and removes the archives of other versions. */
+    private fun keep(part: File, dir: File, version: String): File {
+        val target = File(dir, fileName(version))
+        target.delete()
+        if (!part.renameTo(target)) throw BootrixException("Cannot save the Ventoy file")
+        dir.listFiles()?.forEach { if (it.name.startsWith("ventoy-") && it != target) it.delete() }
+        return target
+    }
+
+    /** Returns the verified archive, downloading it into [dir] unless it is already there. */
+    fun fetch(
+        dir: File, progress: Progress, release: Release = TESTED, urls: List<String> = urls(release.version)
+    ): File {
+        val target = File(dir, fileName(release.version))
+        if (target.isFile && sha256(target) == release.sha256) return target
+        val part = File(dir, "download.part")
+        var problem = ""
+        for (url in urls) {
+            try {
+                val link = URL(url).openConnection()
+                link.connectTimeout = 20_000
+                link.readTimeout = 30_000
+                link.setRequestProperty("User-Agent", "Bootrix")
+                if (link is HttpURLConnection && link.responseCode != 200)
+                    throw IOException("HTTP ${link.responseCode}")
+                link.getInputStream().use {
+                    save(it, part, link.contentLength.toLong(), "Downloading Ventoy", progress)
+                }
+                if (sha256(part) == release.sha256) return keep(part, dir, release.version)
+                problem = "a file failed the SHA-256 check"
+            } catch (e: IOException) {
+                problem = e.message ?: e.javaClass.simpleName
+            } finally {
+                part.delete()
+            }
+            progress.log("Ventoy download failed from ${URL(url).host}: $problem")
+        }
+        throw BootrixException(
+            "Cannot download Ventoy ($problem). Check the internet connection, try a VPN, " +
+                "or choose the file yourself in Settings → Ventoy"
+        )
+    }
+
+    /** Takes an archive the user got some other way; only a known checksum is accepted. */
+    fun import(input: InputStream, dir: File, known: List<Release>, progress: Progress): Release {
+        val part = File(dir, "import.part")
+        try {
+            save(input, part, 0, "Reading file", progress)
+            val sum = sha256(part)
+            val release = known.firstOrNull { it.sha256 == sum } ?: throw BootrixException(
+                "This is not an unchanged ${known.joinToString(" or ") { fileName(it.version) }}"
+            )
+            keep(part, dir, release.version)
+            return release
         } catch (e: IOException) {
-            throw BootrixException("Cannot download Ventoy. Check the internet connection (${e.message})")
+            throw BootrixException("Cannot read the file (${e.message})")
         } finally {
             part.delete()
         }
-        return target
+    }
+
+    /** The version in GitHub's description of the latest release. */
+    fun parseTag(json: String): String? =
+        Regex("\"tag_name\"\\s*:\\s*\"v?([0-9]+(\\.[0-9]+)+)\"").find(json)?.groupValues?.get(1)
+
+    /** The linux archive's line in the sha256.txt of a release. */
+    fun parseChecksum(list: String, version: String): String? =
+        list.lineSequence().map { it.trim().split(Regex("\\s+")) }
+            .firstOrNull { it.size == 2 && it[1].removePrefix("*") == fileName(version) }
+            ?.get(0)?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+
+    private fun read(url: String): String {
+        val link = URL(url).openConnection() as HttpURLConnection
+        link.connectTimeout = 10_000
+        link.readTimeout = 10_000
+        link.setRequestProperty("User-Agent", "Bootrix")
+        try {
+            return link.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            link.disconnect()
+        }
+    }
+
+    /** Asks GitHub for the newest Ventoy and its published checksum. */
+    fun latest(): Release {
+        val version = parseTag(read("https://api.github.com/repos/ventoy/Ventoy/releases/latest"))
+            ?: throw IOException("no release found")
+        val sum = parseChecksum(read("$GITHUB/v$version/sha256.txt"), version)
+            ?: throw IOException("no checksum published")
+        return Release(version, sum)
     }
 
     private fun unxz(data: ByteArray, max: Int): ByteArray {
@@ -97,7 +182,7 @@ object Ventoy {
     }
 
     /** Picks boot.img, core.img and the EFI partition image out of the release archive. */
-    fun load(archive: InputStream): Files {
+    fun load(archive: InputStream, version: String = VERSION): Files {
         val wanted = listOf("/boot/boot.img", "/boot/core.img.xz", "/ventoy/ventoy.disk.img.xz")
         val found = HashMap<String, ByteArray>()
         DataInputStream(GZIPInputStream(archive)).use { tar ->
@@ -133,7 +218,7 @@ object Ventoy {
         if (efi.size.toLong() != EFI_SECTORS * 512) throw BootrixException("Unexpected Ventoy image size")
         val boot = found.getValue(wanted[0])
         if (boot.size != 512) throw BootrixException("Unexpected Ventoy boot sector")
-        return Files(boot, unxz(found.getValue(wanted[1]), 2047 * 512), efi)
+        return Files(version, boot, unxz(found.getValue(wanted[1]), 2047 * 512), efi)
     }
 
     /** The data partition (first) and VTOYEFI (last), in the places Ventoy expects them. */
@@ -165,8 +250,9 @@ object Ventoy {
         SecureRandom().let { r -> ByteArray(16).also { r.nextBytes(it) }.copyInto(code, 384) }
 
         DriveCheck.run(device, progress)
+        progress.update("Planning the layout", 0, 1)
         AsyncBlockDevice(device).use { dev ->
-            progress.update("Formatting", 0, 1)
+            progress.update("Formatting data partition", 0, 1)
             dev.zero(0, FIRST)
             dev.zero(dev.blockCount - FIRST, FIRST)
             dev.zero(data.startLba, 128)
@@ -185,7 +271,7 @@ object Ventoy {
                     dev.write(lba + at / 512, bytes, at, n / 512)
                     at += n
                     done += n
-                    progress.update("Writing", done, total)
+                    progress.update("Writing Ventoy system image", done, total)
                 }
             }
             put(efi.startLba, files.efi)
@@ -199,6 +285,7 @@ object Ventoy {
             ) else Partitioner.writeVentoyMbr(dev, data, efi, code)
             dev.flush()
 
+            var checked = 0L
             fun same(lba: Long, bytes: ByteArray) {
                 val back = ByteArray(bytes.size)
                 var at = 0
@@ -207,7 +294,8 @@ object Ventoy {
                     val n = minOf(bytes.size - at, 1 shl 20)
                     dev.read(lba + at / 512, back, at, n / 512)
                     at += n
-                    progress.update("Checking result", at.toLong(), bytes.size.toLong())
+                    checked += n
+                    progress.update("Verifying Ventoy system image", checked, total)
                 }
                 if (!back.contentEquals(bytes))
                     throw BootrixException("The drive did not keep what was written", ErrorKind.VERIFY)
@@ -215,6 +303,6 @@ object Ventoy {
             same(coreAt.toLong(), core)
             same(efi.startLba, files.efi)
         }
-        progress.log("Ventoy $VERSION installed: copy ISO files to the \"Ventoy\" volume")
+        progress.log("Ventoy ${files.version} installed: copy ISO files to the \"Ventoy\" volume")
     }
 }

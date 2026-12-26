@@ -1,6 +1,10 @@
 package com.yawstar.bootrix
 
 import android.app.Activity
+import com.yawstar.bootrix.core.Progress
+import com.yawstar.bootrix.core.Ventoy
+import com.yawstar.bootrix.core.formatSize
+import java.io.IOException
 import org.json.JSONObject
 import java.net.URL
 import java.net.HttpURLConnection
@@ -35,11 +39,18 @@ private const val LANGUAGE = 3
 private const val ABOUT = 4
 private const val GUIDE = 5
 private const val LICENSE = 6
+private const val VENTOY = 7
+private const val PICK_VENTOY = 3
 
-/** Settings with three sub pages: display mode, app theme and language. */
+// Outlives the screen, so that leaving and returning shows the running download.
+@Volatile private var busy = false
+@Volatile private var ventoyMessage = ""
+
+/** Settings with sub pages: display mode, app theme and language. */
 class SettingsActivity : Activity() {
     private lateinit var p: Palette
     private var page = HOME
+    private var ventoyStatus: TextView? = null
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.localized(base))
 
@@ -113,6 +124,7 @@ class SettingsActivity : Activity() {
             THEME -> R.string.app_theme
             LANGUAGE -> R.string.language
             ABOUT -> R.string.about
+            VENTOY -> R.string.ventoy
             GUIDE -> R.string.guide
             LICENSE -> R.string.license
             else -> R.string.settings
@@ -127,6 +139,9 @@ class SettingsActivity : Activity() {
                 entry(body, R.string.display_mode, modeNames()[Settings.mode(this)]) { open(MODE) }
                 entry(body, R.string.app_theme, THEMES[Settings.theme(this)].name) { open(THEME) }
                 entry(body, R.string.language, languageNames()[Settings.language(this)]) { open(LANGUAGE) }
+                section(body, R.string.ventoy)
+                entry(body, R.string.ventoy_settings, "v${VentoyStore.selected(this).version}",
+                    R.drawable.ic_usb_stick) { open(VENTOY) }
                 section(body, R.string.advanced)
                 val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
                 entry(body, R.string.battery, getString(if (exempt) R.string.battery_off else R.string.battery_on),
@@ -138,6 +153,7 @@ class SettingsActivity : Activity() {
             LANGUAGE -> choices(body, languageNames(), Settings.language(this), "language")
             THEME -> themeGrid(body)
             ABOUT -> about(body)
+            VENTOY -> ventoy(body)
             GUIDE -> paragraph(body, getString(R.string.guide_text))
             LICENSE -> paragraph(body, resources.openRawResource(R.raw.license).bufferedReader().use { it.readText() })
         }
@@ -255,14 +271,97 @@ class SettingsActivity : Activity() {
         }.start()
     }
 
-    private fun newer(a: String, b: String): Boolean {
-        val x = a.split('.').map { it.toIntOrNull() ?: 0 }
-        val y = b.split('.').map { it.toIntOrNull() ?: 0 }
-        for (i in 0 until maxOf(x.size, y.size)) {
-            val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
-            if (d != 0) return d > 0
+    private fun newer(a: String, b: String) = VentoyStore.newer(a, b)
+
+    // ---- Ventoy page ----
+
+    private fun ventoy(body: LinearLayout) {
+        val release = VentoyStore.selected(this)
+        val tested = release.version == Ventoy.VERSION
+        val file = VentoyStore.stored(this)
+        entry(body, R.string.version,
+            "${release.version} · ${getString(if (tested) R.string.tested else R.string.untested)}",
+            R.drawable.ic_info) {}
+        entry(body, R.string.vtoy_file,
+            file?.let { "${it.name}  (${formatSize(it.length())})" } ?: getString(R.string.vtoy_none),
+            R.drawable.ic_usb_stick) { ventoyDownload() }
+        entry(body, R.string.vtoy_pick, Ventoy.fileName(release.version), R.drawable.ic_code) { ventoyPick() }
+        entry(body, R.string.vtoy_update, getString(R.string.check_updates_hint), R.drawable.ic_update) { ventoyCheck() }
+        if (!tested) entry(body, R.string.vtoy_reset, Ventoy.VERSION, R.drawable.ic_back) {
+            VentoyStore.select(this, null); show()
         }
-        return false
+        if (file != null) entry(body, R.string.vtoy_delete, formatSize(file.length()), R.drawable.ic_license) {
+            if (!busy) { VentoyStore.delete(this); show() }
+        }
+        ventoyStatus = text(ventoyMessage, 14f, p.accent).apply { setPadding(dp(24), dp(12), dp(24), 0) }
+        body.addView(ventoyStatus)
+        paragraph(body, getString(R.string.vtoy_note))
+    }
+
+    private fun status(message: String) = runOnUiThread {
+        ventoyMessage = message
+        ventoyStatus?.text = message
+    }
+
+    /** Runs a download, import or check away from the screen, one at a time. */
+    private fun task(work: () -> Unit) {
+        if (busy) return toast(getString(R.string.working))
+        busy = true
+        status(getString(R.string.working))
+        Thread {
+            val result = runCatching(work)
+            busy = false
+            result.onFailure { status(it.message ?: it.javaClass.simpleName) }
+            runOnUiThread { if (!isDestroyed && page == VENTOY) show() }
+        }.start()
+    }
+
+    private val progress = object : Progress {
+        override fun update(stage: String, done: Long, total: Long) {
+            val line = "$stage… ${formatSize(done)}"
+            if (line != ventoyMessage) status(line)
+        }
+        override fun log(message: String) {}
+        override fun isCancelled() = false
+    }
+
+    private fun ventoyDownload() = task {
+        VentoyStore.fetch(applicationContext, progress)
+        status(getString(R.string.vtoy_ready))
+    }
+
+    private fun ventoyPick() {
+        startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_VENTOY
+        )
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (requestCode != PICK_VENTOY || resultCode != RESULT_OK) return
+        task {
+            val input = contentResolver.openInputStream(uri) ?: throw IOException("Cannot open the file")
+            input.use { VentoyStore.import(applicationContext, it, progress) }
+            status(getString(R.string.vtoy_ready))
+        }
+    }
+
+    private fun ventoyCheck() = task {
+        val latest = runCatching { Ventoy.latest() }.getOrElse { throw IOException(getString(R.string.update_failed)) }
+        if (!newer(latest.version, VentoyStore.selected(this).version)) status(getString(R.string.up_to_date))
+        else {
+            status("")
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                AlertDialog.Builder(this)
+                    .setMessage(getString(R.string.vtoy_new, latest.version, Ventoy.VERSION))
+                    .setNegativeButton(R.string.close, null)
+                    .setPositiveButton(R.string.vtoy_use) { _, _ -> VentoyStore.select(this, latest); show() }
+                    .show()
+            }
+        }
     }
 
     private fun choices(body: LinearLayout, names: List<String>, selected: Int, key: String) {

@@ -134,7 +134,7 @@ class FlashService : Service(), Progress {
             throw BootrixException("The USB drive was removed", ErrorKind.REMOVED)
         // Downloaded before the drive is opened, so a network problem leaves it untouched.
         val ventoy = if (job.task != Task.VENTOY) null
-        else Ventoy.fetch(cacheDir, this).inputStream().use { Ventoy.load(it) }
+        else VentoyStore.fetch(this, this).inputStream().use { Ventoy.load(it, VentoyStore.selected(this).version) }
         UsbBlockDevice.open(usb, job.device).use { dev ->
             dev.onRetry = ::log
             dev.shouldAbort = { FlashState.cancel }

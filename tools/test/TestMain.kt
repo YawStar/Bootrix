@@ -88,9 +88,22 @@ fun main(a: Array<String>) {
             val s = DriveDetails.summary(dev, parts)!!
             println("${s.ventoy} ${s.type} ${s.label} ${s.used >= 0}")
         }
+        "ventoyfile" -> {
+            // ventoyfile <archive> <cache dir> <sha256.txt> <release json>
+            val dir = java.io.File(a[2])
+            java.io.File(dir, "ventoy-0.0.1-linux.tar.gz").writeText("old")
+            val got = java.io.File(a[1]).inputStream().use { Ventoy.import(it, dir, listOf(Ventoy.TESTED), Quiet) }
+            println("import ${got.version} ${dir.list()!!.sorted()}")
+            try {
+                "not ventoy".byteInputStream().use { Ventoy.import(it, dir, listOf(Ventoy.TESTED), Quiet) }
+                println("accepted")
+            } catch (e: BootrixException) { println("refused ${dir.list()!!.size}") }
+            println(Ventoy.parseChecksum(java.io.File(a[3]).readText(), Ventoy.VERSION) == Ventoy.SHA256)
+            println(Ventoy.parseTag(java.io.File(a[4]).readText()))
+        }
         "ventoy" -> {
             // ventoy <image> <MBR|GPT> <cache dir> <url>
-            val archive = Ventoy.fetch(java.io.File(a[3]), Quiet, a[4])
+            val archive = Ventoy.fetch(java.io.File(a[3]), Quiet, urls = a.drop(4))
             val files = archive.inputStream().use { Ventoy.load(it) }
             Ventoy.install(FileDev(a[1]), PartitionScheme.valueOf(a[2]), files, Quiet)
         }

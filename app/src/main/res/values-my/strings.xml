@@ -152,7 +152,7 @@
     <string name="ventoy">Ventoy</string>
     <string name="ventoy_title">Ventoy multi-boot</string>
     <string name="ventoy_about">Ventoy %1$s ကို ထည့်ပေးပါသည်။ ပြီးလျှင် ISO ဖိုင်များကို drive ထဲ ကူးထည့်ရုံဖြင့် boot တွင် menu မှ ရွေးနိုင်ပါသည်။\n\nပထမအကြိမ်တွင် Ventoy ၏ official GitHub release မှ 20 MB ခန့် download လုပ်ပြီး စစ်ဆေးပြီးမှ drive ကို ရေးပါသည်။\n\nVentoy သည် သီးခြား program ဖြစ်ပြီး GPLv3+ license (ventoy.net) ဖြစ်ပါသည်။ Bootrix ၏ အစိတ်အပိုင်း မဟုတ်ပါ။</string>
-    <string name="work_ventoy">Ventoy ထည့်နေသည်…</string>
+    <string name="work_ventoy">USB ပြင်ဆင်နေသည်…</string>
     <string name="erase_title_ventoy">Drive ကို ဖျက်ပြီး Ventoy ထည့်မလား?</string>
     <string name="erase_action_ventoy">ဖျက်ပြီး ထည့်မည်</string>
     <string name="ventoy_done_title">Ventoy ထည့်ပြီးပါပြီ</string>
@@ -166,4 +166,17 @@
     <string name="less_info">ပိတ်ရန်</string>
     <string name="no_partition">Format မချရသေးပါ</string>
     <string name="free_of">%2$s အနက် %1$s လွတ်</string>
+    <string name="ventoy_settings">Ventoy version နှင့် ဖိုင်</string>
+    <string name="tested">Bootrix နှင့် စမ်းပြီး</string>
+    <string name="untested">Bootrix နှင့် မစမ်းရသေး</string>
+    <string name="vtoy_file">Download / download ထားသော ဖိုင်</string>
+    <string name="vtoy_none">Download မလုပ်ရသေး။ နှိပ်၍ download လုပ်ပါ။</string>
+    <string name="vtoy_pick">ဖုန်းထဲမှ ဖိုင် ရွေးရန်</string>
+    <string name="vtoy_update">Ventoy update စစ်ရန်</string>
+    <string name="vtoy_reset">စမ်းပြီးသား version သို့ ပြန်ရန်</string>
+    <string name="vtoy_delete">Download ထားသော ဖိုင် ဖျက်ရန်</string>
+    <string name="vtoy_ready">Ventoy ဖိုင် အသင့်ဖြစ်ပါပြီ။</string>
+    <string name="vtoy_new">Ventoy %1$s ထွက်ပါပြီ။ Bootrix ကို %2$s ဖြင့် စမ်းထားသဖြင့် အသစ်သည် မှန်ကန်စွာ မထည့်နိုင်ခြင်း ဖြစ်နိုင်ပါသည်။\n\nပြုလုပ်ပြီးသား drive များ မပြောင်းပါ။</string>
+    <string name="vtoy_use">သုံးမည်</string>
+    <string name="vtoy_note">GitHub ပိတ်ထားပါက SourceForge မှ ထပ်ကြိုးစားပါသည်။ နှစ်ခုလုံး မရပါက VPN သုံးပါ၊ သို့မဟုတ် Linux archive (linux.tar.gz) ကို တစ်ဦးဦးထံမှ ယူ၍ အထက်တွင် ရွေးပါ။ SHA-256 ဖြင့် စစ်သဖြင့် ပြင်ထားသော ဖိုင်ကို လက်မခံပါ။</string>
 </resources>
