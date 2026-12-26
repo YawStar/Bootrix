@@ -1,5 +1,5 @@
 #!/bin/bash
-# Host tests for the core engine. Needs: kotlinc, nasm, dosfstools, exfatprogs, wimtools, genisoimage, mtools, qemu-system-x86
+# Host tests for the core engine. Needs: ntfs-3g, kotlinc, nasm, dosfstools, exfatprogs, wimtools, genisoimage, mtools, qemu-system-x86
 set -e
 cd "$(dirname "$0")"
 ROOT=$(cd ../.. && pwd)
@@ -19,6 +19,21 @@ for spec in "FAT16 MBR 1G fsck.fat" "FAT16 MBR 8G fsck.fat" "FAT32 MBR 4G fsck.f
   dd if=d.img of=part.img bs=512 skip=2048 count=$size conv=sparse status=none
   $4 -n part.img >fsck.log 2>&1 || { cat fsck.log; echo "FAIL $spec"; exit 1; }
   echo "ok $spec"
+done
+
+echo "== NTFS"
+for spec in "MBR 40M" "MBR 256M" "GPT 32G"; do
+  set -- $spec; rm -f d.img; truncate -s $2 d.img
+  run format d.img NTFS $1 >/dev/null
+  size=$(sfdisk -l -o Sectors -q d.img | tail -1 | tr -d ' ')
+  dd if=d.img of=p.img bs=512 skip=2048 count=$size conv=sparse status=none
+  ntfsresize --info --force p.img >ntfs.log 2>&1 || { cat ntfs.log; echo "FAIL NTFS $spec"; exit 1; }
+  head -c 3000000 /dev/urandom > big.bin
+  ntfscp p.img big.bin big.bin >/dev/null; ntfscat p.img big.bin | cmp - big.bin
+  for i in $(seq 1 40); do echo $i > s.txt; ntfscp p.img s.txt "file-$i.txt" >/dev/null; done
+  [ "$(ntfsls p.img | grep -c file-)" = 40 ]
+  ntfsresize --info --force p.img >ntfs.log 2>&1 || { cat ntfs.log; echo "FAIL NTFS after writes $spec"; exit 1; }
+  echo "ok NTFS $spec"
 done
 
 echo "== disk tools"

@@ -8,7 +8,8 @@ enum class PartitionScheme { MBR, GPT }
 enum class FileSystemType(val label: String, val mbrType: Int) {
     FAT16("FAT (FAT16)", 0x0E),
     FAT32("FAT32", 0x0C),
-    EXFAT("exFAT", 0x07)
+    EXFAT("exFAT", 0x07),
+    NTFS("NTFS", 0x07)
 }
 
 data class Partition(val startLba: Long, val sectors: Long)

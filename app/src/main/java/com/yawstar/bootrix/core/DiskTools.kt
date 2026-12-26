@@ -52,8 +52,11 @@ object DiskTools {
             parts.forEachIndexed { i, part ->
                 progress.checkCancel()
                 val spec = specs[i]
-                if (spec.type == FileSystemType.EXFAT) ExFatVolume(dev, part, spec.label).finish()
-                else FatVolume(dev, part.startLba, part.sectors, spec.type == FileSystemType.FAT32, spec.label).finish()
+                when (spec.type) {
+                    FileSystemType.NTFS -> NtfsFormatter(dev, part, spec.label).finish()
+                    FileSystemType.EXFAT -> ExFatVolume(dev, part, spec.label).finish()
+                    else -> FatVolume(dev, part.startLba, part.sectors, spec.type == FileSystemType.FAT32, spec.label).finish()
+                }
                 progress.log("Partition ${i + 1}: ${spec.type.label}, ${formatSize(part.sectors * 512)}")
                 progress.update("Formatting", i + 1L, specs.size.toLong())
             }
