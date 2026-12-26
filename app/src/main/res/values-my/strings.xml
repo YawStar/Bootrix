@@ -73,7 +73,7 @@
     <string name="step_usb">▶ အဆင့် ၁: USB တပ်၊ ရွေးပြီး ခွင့်ပြုပါ</string>
     <string name="step_iso">▶ အဆင့် ၂: ISO ဖိုင် ရွေးပါ</string>
     <string name="step_start">▶ ရွေးချယ်မှုများ စစ်ပြီး START နှိပ်ပါ</string>
-    <string name="not_iso">%1$s သည် .iso ဖိုင် မဟုတ်ပါ</string>
+    <string name="not_iso">%1$s ကို အသုံးမပြုနိုင်ပါ (.iso, .img, .gz, .xz သာ)</string>
     <string name="working">လုပ်ဆောင်နေသည်…</string>
     <string name="work_flash">USB ပြင်ဆင်နေသည်…</string>
     <string name="work_format">Format လုပ်နေသည်…</string>

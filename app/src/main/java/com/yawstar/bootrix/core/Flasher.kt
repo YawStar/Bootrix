@@ -16,6 +16,11 @@ data class FlashOptions(
 
 object Flasher {
     fun inspect(iso: RandomSource): IsoInfo {
+        Compressed.kind(iso)?.let { kind ->
+            val head = ByteArray(512)
+            val n = Compressed.open(kind, Compressed.Source(iso)).use { Compressed.fill(it, head) }
+            return IsoInfo(false, n == 512 && Compressed.looksBootable(head), false)
+        }
         val head = ByteArray(512)
         if (iso.size >= 512) iso.read(0, head, 0, 512)
         val hybrid = head.le16(510) == 0xAA55 && (0 until 4).any { head.u8(446 + it * 16 + 4) != 0 }
@@ -47,11 +52,48 @@ object Flasher {
         if (mode == WriteMode.WINDOWS) {
             if (!info.isWindows) throw BootrixException("This is not a Windows installer ISO")
             WindowsWriter.write(iso, dev, options, info, progress)
+        } else if (Compressed.kind(iso) != null) {
+            if (!info.isHybrid) throw BootrixException("The file inside is not a bootable disk image")
+            writeCompressed(iso, dev, options.verify, progress)
         } else {
             if (!info.isHybrid)
                 throw BootrixException("This ISO is not a hybrid image, so a raw (DD) copy would not boot")
             writeRaw(iso, dev, options.verify, progress)
         }
+    }
+
+    /** Like [writeRaw], but the image is unpacked while it is written. */
+    private fun writeCompressed(packed: RandomSource, dev: BlockDevice, verify: Boolean, progress: Progress) {
+        if (dev.blockSize != 512) throw BootrixException("Only 512-byte sector drives are supported")
+        val capacity = dev.blockCount * 512
+        val known = Compressed.unpackedSize(packed)
+        if (known != null && known > capacity) throw BootrixException("The image is larger than the drive")
+        progress.log("Compressed image: unpacking while writing")
+        DriveCheck.run(dev, progress)
+        dev.zero(dev.blockCount - 2048, 2048)
+        val buf = ByteArray(1 shl 20)
+        val written = MessageDigest.getInstance("SHA-256")
+        var length = 0L
+        val source = Compressed.Source(packed)
+        Compressed.open(Compressed.kind(packed)!!, source).use { stream ->
+            while (true) {
+                progress.checkCancel()
+                val n = Compressed.fill(stream, buf)
+                if (n == 0) break
+                if (length + n > capacity) throw BootrixException("The unpacked image is larger than the drive")
+                written.update(buf, 0, n)
+                val padded = (n + 511) / 512 * 512
+                buf.fill(0, n, padded)
+                dev.write(length / 512, buf, 0, padded / 512)
+                length += n
+                // The unpacked size is not always known, so progress follows the packed file.
+                progress.update("Writing", source.position, packed.size)
+                if (n < buf.size) break
+            }
+        }
+        dev.flush()
+        progress.log("Unpacked ${formatSize(length)}")
+        if (verify) readBack(dev, length, written.digest(), progress)
     }
 
     /** Etcher-style sector copy with optional read-back verification. */
@@ -77,22 +119,26 @@ object Flasher {
             progress.update("Writing", pos, iso.size)
         }
         dev.flush()
-        if (!verify) return
-        val readBack = MessageDigest.getInstance("SHA-256")
-        pos = 0
-        while (pos < iso.size) {
+        if (verify) readBack(dev, iso.size, written.digest(), progress)
+    }
+
+    private fun readBack(dev: BlockDevice, length: Long, expected: ByteArray, progress: Progress) {
+        val buf = ByteArray(1 shl 20)
+        val digest = MessageDigest.getInstance("SHA-256")
+        var pos = 0L
+        while (pos < length) {
             progress.checkCancel()
             if (progress.skipVerify()) {
                 progress.log("Verification skipped")
                 return
             }
-            val n = minOf(iso.size - pos, buf.size.toLong()).toInt()
+            val n = minOf(length - pos, buf.size.toLong()).toInt()
             dev.read(pos / 512, buf, 0, (n + 511) / 512)
-            readBack.update(buf, 0, n)
+            digest.update(buf, 0, n)
             pos += n
-            progress.update("Verifying", pos, iso.size)
+            progress.update("Verifying", pos, length)
         }
-        if (!written.digest().contentEquals(readBack.digest()))
+        if (!expected.contentEquals(digest.digest()))
             throw BootrixException("Verification failed: the drive may be faulty or fake", ErrorKind.VERIFY)
         progress.log("Verification passed (SHA-256)")
     }

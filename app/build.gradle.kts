@@ -36,3 +36,8 @@ tasks.register("bumpPatch") {
         println("Version is now 0.0.${patch + 1}")
     }
 }
+
+dependencies {
+    // XZ decompression (public domain), for .img.xz and .iso.xz files.
+    implementation("org.tukaani:xz:1.9")
+}

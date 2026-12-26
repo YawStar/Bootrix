@@ -46,6 +46,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import com.yawstar.bootrix.core.Compressed
 import com.yawstar.bootrix.core.DriveDetails
 import com.yawstar.bootrix.core.IsoDetails
 import com.yawstar.bootrix.core.formatSize
@@ -769,7 +770,8 @@ class MainActivity : Activity() {
         // allowed too and the name is checked after picking.
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
-                "application/x-iso9660-image", "application/x-cd-image", "application/octet-stream"))
+                "application/x-iso9660-image", "application/x-cd-image", "application/octet-stream",
+                "application/x-raw-disk-image", "application/gzip", "application/x-gzip", "application/x-xz"))
         startActivityForResult(i, PICK_ISO)
     }
 
@@ -789,7 +791,8 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             // Fall back to the last part of the address.
         }
-        if (!name.endsWith(".iso", ignoreCase = true)) {
+        val lower = name.lowercase()
+        if (listOf(".iso", ".img", ".gz", ".xz").none { lower.endsWith(it) } || ".tar." in lower) {
             isoUri = null
             isoInfo = null
             isoText.text = getString(R.string.not_iso, name)
@@ -805,7 +808,21 @@ class MainActivity : Activity() {
         Thread {
             var size = 0L
             val result = runCatching {
-                UriSource.open(this, uri).use { size = it.size; Flasher.inspect(it) to IsoDetails.describe(it) }
+                UriSource.open(this, uri).use {
+                    val packed = Compressed.kind(it)
+                    if (packed == null) {
+                        size = it.size
+                        Flasher.inspect(it) to IsoDetails.describe(it)
+                    } else {
+                        val unpacked = Compressed.unpackedSize(it)
+                        size = unpacked ?: it.size
+                        Flasher.inspect(it) to listOfNotNull(
+                            "Compressed image (${if (packed == Compressed.Kind.XZ) "xz" else "gzip"}): ${formatSize(it.size)}",
+                            unpacked?.let { n -> "Unpacked: ${formatSize(n)}" },
+                            "Written as a raw (DD) image"
+                        )
+                    }
+                }
             }
             runOnUiThread {
                 if (isoUri != uri) return@runOnUiThread

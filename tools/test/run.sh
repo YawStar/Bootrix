@@ -4,7 +4,9 @@ set -e
 cd "$(dirname "$0")"
 ROOT=$(cd ../.. && pwd)
 W=$(mktemp -d)
-${KOTLINC:-kotlinc} -nowarn "$ROOT"/app/src/main/java/com/yawstar/bootrix/core/*.kt TestMain.kt -include-runtime -d "$W/t.jar"
+XZ_JAR=${XZ_JAR:-/usr/share/java/xz.jar}
+${KOTLINC:-kotlinc} -nowarn -cp "$XZ_JAR" "$ROOT"/app/src/main/java/com/yawstar/bootrix/core/*.kt TestMain.kt -include-runtime -d "$W/t.jar"
+mkdir "$W/xz"; (cd "$W/xz" && unzip -qo "$XZ_JAR" "org/*" && zip -qr ../t.jar org)
 run() { java -jar "$W/t.jar" "$@"; }
 part() { dd if="$1" of="$W/part.img" bs=1M skip=1 status=none; }
 cd "$W"
@@ -212,6 +214,23 @@ run flash w7.iso d.img GPT >w7.log 2>&1 || { cat w7.log; echo "FAIL win7"; exit 
 mcopy -o -i d.img@@1M ::efi/boot/bootx64.efi w7.efi
 cmp w7.efi w7/wim/Windows/Boot/EFI/bootmgfw.efi
 echo "ok Windows 7 GPT with efi/boot/bootx64.efi"
+
+echo "== compressed images"
+head -c 5000000 /dev/urandom > raw.img; head -c 3000000 /dev/zero >> raw.img
+printf '\x80\x00\x00\x00\x0c' | dd of=raw.img bs=1 seek=446 conv=notrunc status=none
+printf '\x55\xaa' | dd of=raw.img bs=1 seek=510 conv=notrunc status=none
+gzip -c raw.img > raw.img.gz; xz -c -T0 raw.img > raw.img.xz
+for f in raw.img.gz raw.img.xz; do
+  rm -f d.img; truncate -s 1G d.img
+  run flash $f d.img MBR >c.log 2>&1 || { cat c.log; echo "FAIL $f"; exit 1; }
+  cmp -n $(stat -c%s raw.img) raw.img d.img
+  echo "ok $f"
+done
+head -c 100000 raw.img.xz > cut.img.xz
+rm -f d.img; truncate -s 1G d.img
+if run flash cut.img.xz d.img MBR >c.log 2>&1; then echo "FAIL truncated accepted"; exit 1; fi
+grep -q "damaged" c.log || { cat c.log; exit 1; }
+echo "ok truncated file rejected"
 
 echo "== DD mode + verify"
 head -c 5000000 /dev/urandom > h.iso

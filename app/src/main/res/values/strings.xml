@@ -74,7 +74,7 @@
     <string name="step_usb">▶ Step 1: connect and select a USB drive, then allow access</string>
     <string name="step_iso">▶ Step 2: select an ISO file</string>
     <string name="step_start">▶ Check the options, then press START</string>
-    <string name="not_iso">%1$s is not an .iso file</string>
+    <string name="not_iso">%1$s is not a supported image (.iso, .img, .gz, .xz)</string>
     <string name="working">Working…</string>
     <string name="work_flash">Preparing USB…</string>
     <string name="work_format">Formatting…</string>
