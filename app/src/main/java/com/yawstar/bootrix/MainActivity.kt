@@ -244,6 +244,9 @@ class MainActivity : Activity() {
         return c
     }
 
+    /** Full-width row with a gap above, so that stacked buttons do not touch. */
+    private fun spaced(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
+
     private fun button(s: Int, color: Int, onClick: () -> Unit) = Button(this).apply {
         text = getString(s)
         isAllCaps = false
@@ -315,14 +318,14 @@ class MainActivity : Activity() {
         flashCard = card(root, R.string.iso_image)
         isoText = text(getString(R.string.no_iso), 13f, p.muted).apply { setTextIsSelectable(true) }
         flashCard.addView(isoText)
-        flashCard.addView(button(R.string.select_iso, p.primary) { pickIso() })
+        flashCard.addView(button(R.string.select_iso, p.primary) { pickIso() }, spaced(8))
         checksumButton = button(R.string.checksum, p.button) {
             val uri = isoUri
             if (uri != null && checksum?.isShowing != true) checksum = ChecksumDialog.show(this, p, uri, isoName)
         }
         checksumButton.visibility = View.GONE
-        flashCard.addView(checksumButton)
-        flashCard.addView(text(getString(R.string.write_mode), 12f, p.muted))
+        flashCard.addView(checksumButton, spaced(8))
+        flashCard.addView(text(getString(R.string.write_mode), 12f, p.muted), spaced(12))
         modeSpinner = spinner(
             listOf(getString(R.string.mode_auto), getString(R.string.mode_dd), getString(R.string.mode_windows))
         )
@@ -369,7 +372,7 @@ class MainActivity : Activity() {
         root.addView(start, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(16) })
         status = text("", 14f, p.accent)
         root.addView(status)
-        root.addView(button(R.string.copy_log, p.button) { copyLog() })
+        root.addView(button(R.string.copy_log, p.button) { copyLog() }, spaced(8))
         logView = text("", 11f, p.muted).apply { typeface = Typeface.MONOSPACE }
         root.addView(logView)
 

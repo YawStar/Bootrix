@@ -11,8 +11,8 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 
 /**
- * Thin rounded progress bar: filled part, a small gap, the remaining track and a
- * dot at the end. A highlight sweeps along the filled part so that it is visible
+ * Thin rounded progress bar: filled part, a small gap and the remaining track.
+ * A highlight sweeps along the filled part so that it is visible
  * that the job is alive even when the percentage barely moves.
  */
 class SlimProgressBar(context: Context, private val palette: Palette) : View(context) {
@@ -20,7 +20,6 @@ class SlimProgressBar(context: Context, private val palette: Palette) : View(con
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.track }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.accent }
 
     private var shown = 0f
     private var target = 0f
@@ -89,6 +88,5 @@ class SlimProgressBar(context: Context, private val palette: Palette) : View(con
             )
             canvas.drawRoundRect(0f, top, done, top + thick, r, r, shine)
         }
-        canvas.drawCircle(w - r, height / 2f, r * 0.7f, dot)
     }
 }
