@@ -35,6 +35,10 @@ for spec in "MBR 40M" "MBR 256M" "GPT 32G"; do
   for i in $(seq 1 40); do echo $i > s.txt; ntfscp p.img s.txt "file-$i.txt" >/dev/null; done
   [ "$(ntfsls p.img | grep -c file-)" = 40 ]
   ntfsresize --info --force p.img >ntfs.log 2>&1 || { cat ntfs.log; echo "FAIL NTFS after writes $spec"; exit 1; }
+  # chkdsk rejects any other upper case table: it must match the one mkntfs writes.
+  rm -f ref.img; truncate -s 64M ref.img; mkntfs -F -Q -q -c 4096 ref.img >/dev/null 2>&1
+  ntfscat -i 10 ref.img | cmp - <(ntfscat -i 10 p.img) || { echo "FAIL NTFS upcase table $spec"; exit 1; }
+  ntfscat -i 10 -n '$Info' ref.img | cmp - <(ntfscat -i 10 -n '$Info' p.img) || { echo "FAIL NTFS upcase info $spec"; exit 1; }
   echo "ok NTFS $spec"
 done
 
