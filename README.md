@@ -1,4 +1,4 @@
-# YawStar Bootrix 0.0.22
+# YawStar Bootrix 0.0.23
 **Create. Flash. Boot.** — YawStar / YawHackka — `com.yawstar.bootrix`
 
 Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကို bootable လုပ်ပေးသော app။
@@ -19,8 +19,8 @@ Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကိ
 | MBR (Legacy BIOS + UEFI) / GPT (UEFI) | ပါ |
 | Windows 11 TPM / Secure Boot / RAM bypass (clean install) | ပါ |
 | Format: FAT16, FAT32, exFAT | ပါ |
-| Format: NTFS | ပါသည် (0.0.19; Windows chkdsk ဖြင့် မစစ်ရသေး) |
-| Ventoy mode (multi-ISO) | **မပါသေး** |
+| Format: NTFS | ပါသည် (Windows chkdsk ဖြင့် အတည်ပြုပြီး) |
+| Ventoy mode (multi-ISO) | ပါသည် (0.0.23; Ventoy ကို install ချိန်တွင် download လုပ်သည်) |
 
 ## ကန့်သတ်ချက်များ
 - FAT (FAT16) partition သည် အများဆုံး ~2GB။
@@ -63,6 +63,7 @@ Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကိ
 - 0.0.20: `.img`, `.img.gz/.xz`, `.iso.gz/.xz` ဖြေရင်း ရေးနိုင် (XZ for Java, public domain)
 - 0.0.21: ISO ကတ်ရှိ button များကြား အကွာအဝေး ထည့်၊ progress bar အဆုံးရှိ အစက်ကို ဖယ်
 - 0.0.22: NTFS $UpCase table ကို Windows လက်ခံသည့် table သို့ ပြင် (chkdsk "bad uppercase table" error)
-- နောက်ပိုင်း: Ventoy install mode
+- 0.0.23: Ventoy install mode (official Ventoy release ကို install ချိန်တွင် download လုပ်၊ SHA-256 စစ်)။ NTFS ကို Windows `chkdsk` ဖြင့် အောင်မြင်ကြောင်း အတည်ပြုပြီး
+- နောက်ပိုင်း: data မပျက်သော Ventoy update၊ app ထဲမှ ISO ထည့်ခြင်း
 
 Rufus, Etcher, Ventoy တို့၏ အလုပ်လုပ်ပုံကို အခြေခံထားပြီး ၎င်းတို့၏ code ကို မကူးထားပါ။

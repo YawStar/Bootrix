@@ -149,4 +149,12 @@
     <string name="checksum_working">တွက်နေသည်… %1$d%%</string>
     <string name="checksum_match">✓ %1$s ကိုက်ညီပါသည်</string>
     <string name="checksum_differs">✗ မကိုက်ညီပါ။ Official site မှ ISO ကို ပြန် download လုပ်ပါ။</string>
+    <string name="ventoy">Ventoy</string>
+    <string name="ventoy_title">Ventoy multi-boot</string>
+    <string name="ventoy_about">Ventoy %1$s ကို ထည့်ပေးပါသည်။ ပြီးလျှင် ISO ဖိုင်များကို drive ထဲ ကူးထည့်ရုံဖြင့် boot တွင် menu မှ ရွေးနိုင်ပါသည်။\n\nပထမအကြိမ်တွင် Ventoy ၏ official GitHub release မှ 20 MB ခန့် download လုပ်ပြီး စစ်ဆေးပြီးမှ drive ကို ရေးပါသည်။\n\nVentoy သည် သီးခြား program ဖြစ်ပြီး GPLv3+ license (ventoy.net) ဖြစ်ပါသည်။ Bootrix ၏ အစိတ်အပိုင်း မဟုတ်ပါ။</string>
+    <string name="work_ventoy">Ventoy ထည့်နေသည်…</string>
+    <string name="erase_title_ventoy">Drive ကို ဖျက်ပြီး Ventoy ထည့်မလား?</string>
+    <string name="erase_action_ventoy">ဖျက်ပြီး ထည့်မည်</string>
+    <string name="ventoy_done_title">Ventoy ထည့်ပြီးပါပြီ</string>
+    <string name="ventoy_done">1. Eject လုပ်ပြီး drive ကို ဖြုတ်၍ ပြန်တပ်ပါ။\n2. \"Ventoy\" အမည်ရှိ drive ထဲသို့ ISO ဖိုင်များ ကူးထည့်ပါ (file manager သို့မဟုတ် PC ဖြင့်)။ Format မချပါနှင့်။\n3. PC ကို USB မှ boot တင်ပြီး ISO ရွေးပါ။\n\nSecure Boot ဖွင့်ထားလျှင် ပထမအကြိမ်တွင် Ventoy ၏ key ကို enroll လုပ်ခိုင်းနိုင်ပါသည်။</string>
 </resources>

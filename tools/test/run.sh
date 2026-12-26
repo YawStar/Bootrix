@@ -42,6 +42,25 @@ for spec in "MBR 40M" "MBR 256M" "GPT 32G"; do
   echo "ok NTFS $spec"
 done
 
+echo "== Ventoy"
+if [ -n "$VENTOY_TGZ" ]; then
+  mkdir vc
+  for spec in "MBR 8G" "GPT 64G"; do
+    set -- $spec; rm -f d.img; truncate -s $2 d.img
+    run ventoy d.img $1 vc "file://$VENTOY_TGZ" >/dev/null
+    read s1 n1 s2 n2 <<<"$(sfdisk -q -l -o Start,Sectors d.img | tail -2 | xargs)"
+    [ $s1 = 2048 ] && [ $n2 = 65536 ] && [ $((s2 % 8)) = 0 ]
+    dd if=d.img of=p1.img bs=512 skip=$s1 count=$n1 conv=sparse status=none
+    fsck.exfat -n p1.img >fsck.log 2>&1 || { cat fsck.log; exit 1; }
+    tar -xzOf "$VENTOY_TGZ" --wildcards '*/ventoy.disk.img.xz' | xz -dc >efi.img
+    dd if=d.img bs=512 skip=$s2 count=$n2 status=none | cmp - efi.img
+    echo "ok Ventoy $1 layout"
+  done
+  rm -f d.img p1.img efi.img
+else
+  echo "skipped: set VENTOY_TGZ to the official ventoy linux archive"
+fi
+
 echo "== disk tools"
 for scheme in MBR GPT; do
   rm -f d.img; truncate -s 3G d.img

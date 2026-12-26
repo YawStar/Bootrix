@@ -81,6 +81,12 @@ fun main(a: Array<String>) {
     }
 
     when (a[0]) {
+        "ventoy" -> {
+            // ventoy <image> <MBR|GPT> <cache dir> <url>
+            val archive = Ventoy.fetch(java.io.File(a[3]), Quiet, a[4])
+            val files = archive.inputStream().use { Ventoy.load(it) }
+            Ventoy.install(FileDev(a[1]), PartitionScheme.valueOf(a[2]), files, Quiet)
+        }
         "format" -> Flasher.format(FileDev(a[1]), FileSystemType.valueOf(a[2]), PartitionScheme.valueOf(a[3]), "BOOTRIX", Quiet)
         "flash" -> Flasher.flash(FileSrc(a[1]), FileDev(a[2]),
             FlashOptions(scheme = PartitionScheme.valueOf(a[3]), bypassWin11 = true), Quiet)

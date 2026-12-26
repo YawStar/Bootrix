@@ -25,6 +25,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.InputFilter
 import android.view.Gravity
+import com.yawstar.bootrix.core.Ventoy
 import com.yawstar.bootrix.core.PartitionSpec
 import android.text.InputType
 import android.text.SpannableString
@@ -123,6 +124,8 @@ class MainActivity : Activity() {
 
     private val idFlash = View.generateViewId()
     private val idFormat = View.generateViewId()
+    private val idVentoy = View.generateViewId()
+    private lateinit var ventoyCard: LinearLayout
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -168,7 +171,7 @@ class MainActivity : Activity() {
 
         savedInstanceState?.let { saved ->
             saved.getStringArrayList("ejected")?.let { ejected.addAll(it) }
-            actionGroup.check(if (saved.getBoolean("format")) idFormat else idFlash)
+            actionGroup.check(when (saved.getInt("action")) { 1 -> idFormat; 2 -> idVentoy; else -> idFlash })
             modeSpinner.setSelection(saved.getInt("mode"))
             schemeSpinner.setSelection(saved.getInt("scheme"))
             toolSpinner.setSelection(saved.getInt("tool"))
@@ -184,7 +187,7 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
         isoUri?.let { outState.putString("iso", it.toString()) }
         outState.putStringArrayList("ejected", ArrayList(ejected))
-        outState.putBoolean("format", actionGroup.checkedRadioButtonId == idFormat)
+        outState.putInt("action", when (actionGroup.checkedRadioButtonId) { idFormat -> 1; idVentoy -> 2; else -> 0 })
         outState.putInt("mode", modeSpinner.selectedItemPosition)
         outState.putInt("scheme", schemeSpinner.selectedItemPosition)
         outState.putInt("tool", toolSpinner.selectedItemPosition)
@@ -313,6 +316,7 @@ class MainActivity : Activity() {
         actionGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         actionGroup.addView(radio(R.string.flash_iso, idFlash))
         actionGroup.addView(radio(R.string.format_only, idFormat))
+        actionGroup.addView(radio(R.string.ventoy, idVentoy))
         root.addView(actionGroup)
 
         flashCard = card(root, R.string.iso_image)
@@ -334,6 +338,9 @@ class MainActivity : Activity() {
         verify = check(R.string.verify, true)
         flashCard.addView(bypass)
         flashCard.addView(verify)
+
+        ventoyCard = card(root, R.string.ventoy_title)
+        ventoyCard.addView(text(getString(R.string.ventoy_about, Ventoy.VERSION), 13f, p.muted), spaced(6))
 
         formatCard = card(root, R.string.disk_tools)
         toolSpinner = spinner(listOf(R.string.tool_format, R.string.tool_clean, R.string.tool_scan, R.string.tool_capacity)
@@ -515,6 +522,7 @@ class MainActivity : Activity() {
             Task.CLEAN -> R.string.work_clean
             Task.SCAN -> R.string.work_scan
             Task.CAPACITY -> R.string.work_capacity
+            Task.VENTOY -> R.string.work_ventoy
         })
         val number = when (stage) { "Checking drive" -> 1; "Writing", "Copying", "Finishing" -> 2; VERIFYING -> 3; else -> 0 }
         workStep.text = if (flashing && number > 0)
@@ -553,6 +561,7 @@ class MainActivity : Activity() {
         enable(actionGroup, !running && ready)
         enable(flashCard, !running && ready)
         enable(formatCard, !running && ready)
+        enable(ventoyCard, !running && ready)
         enable(optionsCard, !running && ready && (!flash || haveIso))
         enable(start, running || (ready && (!flash || haveIso)))
         stepHint.text = when {
@@ -594,17 +603,19 @@ class MainActivity : Activity() {
         list.removeView(rows.removeAt(rows.lastIndex).view)
     }
 
-    private fun selectedTask(): Task = if (actionGroup.checkedRadioButtonId == idFlash) Task.FLASH else
+    private fun selectedTask(): Task = if (actionGroup.checkedRadioButtonId == idFlash) Task.FLASH
+    else if (actionGroup.checkedRadioButtonId == idVentoy) Task.VENTOY else
         arrayOf(Task.FORMAT, Task.CLEAN, Task.SCAN, Task.CAPACITY)[toolSpinner.selectedItemPosition.coerceIn(0, 3)]
 
     private fun updateSections() {
         val task = selectedTask()
         fun show(v: View, on: Boolean) { v.visibility = if (on) View.VISIBLE else View.GONE }
         show(flashCard, task == Task.FLASH)
-        show(formatCard, task != Task.FLASH)
+        show(formatCard, task != Task.FLASH && task != Task.VENTOY)
+        show(ventoyCard, task == Task.VENTOY)
         show(partitionBox, task == Task.FORMAT)
         show(fullCheck, task == Task.FORMAT || task == Task.CLEAN)
-        show(optionsCard, task == Task.FLASH || task == Task.FORMAT)
+        show(optionsCard, task == Task.FLASH || task == Task.FORMAT || task == Task.VENTOY)
         labelViews.forEach { show(it, task == Task.FLASH) }
         applyState()
         toolHint.text = when (task) {
@@ -641,6 +652,15 @@ class MainActivity : Activity() {
             FlashState.result = null
             sheet?.dismiss()
             sheet = ReadySheet.show(this, p, result) { eject() }
+        }
+        if (FlashState.ventoyDone && !FlashState.running) {
+            FlashState.ventoyDone = false
+            AlertDialog.Builder(this)
+                .setTitle(R.string.ventoy_done_title)
+                .setMessage(R.string.ventoy_done)
+                .setPositiveButton(R.string.eject) { _, _ -> eject() }
+                .setNegativeButton(R.string.close, null)
+                .show()
         }
         val failure = FlashState.failure
         if (failure != null && !FlashState.running) {
@@ -864,6 +884,7 @@ class MainActivity : Activity() {
             Task.FLASH -> R.string.erase_title_flash to R.string.erase_action_flash
             Task.FORMAT -> R.string.erase_title_format to R.string.erase_action_format
             Task.CLEAN -> R.string.erase_title_clean to R.string.erase_action_clean
+            Task.VENTOY -> R.string.erase_title_ventoy to R.string.erase_action_ventoy
             else -> R.string.erase_title_capacity to R.string.erase_action_capacity
         }
         val capacity = driveSizes[device.deviceName]

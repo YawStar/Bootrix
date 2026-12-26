@@ -101,9 +101,27 @@ object Partitioner {
 
     private fun crc(b: ByteArray, len: Int = b.size): Long = CRC32().apply { update(b, 0, len) }.value
 
-    private fun writeGpt(dev: BlockDevice, parts: List<Partition>) {
+    /** Ventoy's MBR: its boot code, the active data partition and the EFI partition. */
+    fun writeVentoyMbr(dev: BlockDevice, data: Partition, efi: Partition, code: ByteArray) {
+        val mbr = ByteArray(512)
+        code.copyInto(mbr)
+        mbr.put32(440, SecureRandom().nextInt().toLong() and 0xFFFFFFFFL)
+        entry(mbr, 446, 0x80, 0x07, data.startLba, data.sectors)
+        entry(mbr, 462, 0, 0xEF, efi.startLba, efi.sectors)
+        mbr.put16(510, 0xAA55)
+        dev.writeSector(0, mbr)
+    }
+
+    fun writeGpt(
+        dev: BlockDevice, parts: List<Partition>, code: ByteArray? = null,
+        names: List<String> = emptyList(), attributes: List<Long> = emptyList()
+    ) {
         val total = dev.blockCount
         val pmbr = ByteArray(512)
+        if (code != null) {
+            code.copyInto(pmbr)
+            pmbr.put32(440, SecureRandom().nextInt().toLong() and 0xFFFFFFFFL)
+        }
         entry(pmbr, 446, 0, 0xEE, 1, minOf(total - 1, 0xFFFFFFFFL))
         pmbr.put16(510, 0xAA55)
 
@@ -114,7 +132,8 @@ object Partitioner {
             guid(entries, at + 16, UUID.randomUUID())
             entries.put64(at + 32, p.startLba)
             entries.put64(at + 40, p.startLba + p.sectors - 1)
-            "Bootrix".forEachIndexed { i, c -> entries.put16(at + 56 + i * 2, c.code) }
+            entries.put64(at + 48, attributes.getOrElse(n) { 0L })
+            names.getOrElse(n) { "Bootrix" }.forEachIndexed { i, c -> entries.put16(at + 56 + i * 2, c.code) }
         }
 
         val diskId = UUID.randomUUID()

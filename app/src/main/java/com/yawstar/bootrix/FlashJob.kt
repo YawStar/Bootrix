@@ -8,7 +8,7 @@ import com.yawstar.bootrix.core.ErrorKind
 import com.yawstar.bootrix.core.FlashOptions
 import com.yawstar.bootrix.core.PartitionSpec
 
-enum class Task { FLASH, FORMAT, CLEAN, SCAN, CAPACITY }
+enum class Task { FLASH, FORMAT, CLEAN, SCAN, CAPACITY, VENTOY }
 
 /** What the user asked for. */
 class FlashJob(
@@ -34,6 +34,8 @@ object FlashState {
     @Volatile var skipVerify = false
     @Volatile var isoName = ""
     @Volatile var result: FlashResult? = null
+    /** A finished Ventoy install that the user has not been told about yet. */
+    @Volatile var ventoyDone = false
     @Volatile var stage = ""
     @Volatile var percent = 0
     @Volatile var task = Task.FLASH
@@ -65,6 +67,7 @@ object FlashState {
         cancel = false
         skipVerify = false
         result = null
+        ventoyDone = false
         failure = null
         done = 0
         total = 0

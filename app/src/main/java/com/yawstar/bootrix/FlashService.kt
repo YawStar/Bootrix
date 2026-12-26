@@ -29,6 +29,7 @@ import com.yawstar.bootrix.core.Flasher
 import com.yawstar.bootrix.core.PartitionScheme
 import com.yawstar.bootrix.core.Progress
 import com.yawstar.bootrix.core.RandomSource
+import com.yawstar.bootrix.core.Ventoy
 import com.yawstar.bootrix.usb.UsbBlockDevice
 import java.io.Closeable
 import java.io.FileInputStream
@@ -104,6 +105,7 @@ class FlashService : Service(), Progress {
             try {
                 synchronized(FlashState.usbLock) { run(job) }
                 FlashState.percent = 100
+                if (job.task == Task.VENTOY) FlashState.ventoyDone = true
                 if (job.task == Task.FLASH) FlashState.result = FlashResult(
                     job.isoName, FlashState.skipVerify, job.options.scheme == PartitionScheme.GPT
                 )
@@ -130,6 +132,9 @@ class FlashService : Service(), Progress {
         val usb = getSystemService(USB_SERVICE) as UsbManager
         if (usb.deviceList[job.device.deviceName] == null)
             throw BootrixException("The USB drive was removed", ErrorKind.REMOVED)
+        // Downloaded before the drive is opened, so a network problem leaves it untouched.
+        val ventoy = if (job.task != Task.VENTOY) null
+        else Ventoy.fetch(cacheDir, this).inputStream().use { Ventoy.load(it) }
         UsbBlockDevice.open(usb, job.device).use { dev ->
             dev.onRetry = ::log
             dev.shouldAbort = { FlashState.cancel }
@@ -171,6 +176,7 @@ class FlashService : Service(), Progress {
                     Task.CLEAN -> DiskTools.clean(dev, job.full, this)
                     Task.SCAN -> DiskTools.scan(dev, this)
                     Task.CAPACITY -> DiskTools.capacityTest(dev, this)
+                    Task.VENTOY -> Ventoy.install(dev, job.options.scheme, ventoy!!, this)
                 }
                 dev.flush()
             } finally {

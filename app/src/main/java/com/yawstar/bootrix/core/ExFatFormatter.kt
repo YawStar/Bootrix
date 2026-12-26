@@ -4,7 +4,9 @@ import java.security.SecureRandom
 import java.util.Calendar
 
 /** Creates an exFAT volume and fills it. Directories and metadata are written by [finish]. */
-class ExFatVolume(private val dev: BlockDevice, private val part: Partition, label: String) {
+class ExFatVolume(
+    private val dev: BlockDevice, private val part: Partition, label: String, clusterShift: Int = 0
+) {
     private class Node(val name: String, val isDir: Boolean) {
         var cluster = 0L
         var size = 0L
@@ -12,7 +14,9 @@ class ExFatVolume(private val dev: BlockDevice, private val part: Partition, lab
     }
 
     private val label = label.trim().take(11)
+    /** Sectors per cluster as a power of two; 0 picks by partition size. */
     private val spcShift = when {
+        clusterShift > 0 -> clusterShift
         part.sectors <= 524288 -> 3           // 4 KiB
         part.sectors <= 67108864 -> 6         // 32 KiB
         else -> 8                             // 128 KiB

@@ -150,4 +150,12 @@
     <string name="checksum_working">Calculating… %1$d%%</string>
     <string name="checksum_match">✓ %1$s matches</string>
     <string name="checksum_differs">✗ Does not match. Download the ISO again from the official site.</string>
+    <string name="ventoy">Ventoy</string>
+    <string name="ventoy_title">Ventoy multi-boot</string>
+    <string name="ventoy_about">Installs Ventoy %1$s. After that you only copy ISO files to the drive and pick one from a menu at boot.\n\nThe first time, about 20 MB is downloaded from Ventoy\'s official GitHub release and checked before the drive is touched.\n\nVentoy is a separate program by its own author, licensed GPLv3+ (ventoy.net). It is not part of Bootrix.</string>
+    <string name="work_ventoy">Installing Ventoy…</string>
+    <string name="erase_title_ventoy">Erase drive and install Ventoy?</string>
+    <string name="erase_action_ventoy">Erase and install</string>
+    <string name="ventoy_done_title">Ventoy installed</string>
+    <string name="ventoy_done">1. Eject, unplug and plug the drive in again.\n2. Copy your ISO files to the drive named \"Ventoy\" (with a file manager or on a PC). Do not format it.\n3. Boot the PC from the USB drive and choose an ISO.\n\nWith Secure Boot on, the first start may ask you to enroll Ventoy\'s key.</string>
 </resources>
