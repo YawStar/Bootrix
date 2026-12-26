@@ -44,11 +44,16 @@ import android.widget.ImageButton
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.StateListDrawable
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import com.yawstar.bootrix.core.Compressed
 import com.yawstar.bootrix.core.DriveDetails
+import com.yawstar.bootrix.core.DriveSummary
 import com.yawstar.bootrix.core.IsoDetails
 import com.yawstar.bootrix.core.formatSize
 import com.yawstar.bootrix.core.ErrorKind
@@ -82,6 +87,10 @@ class MainActivity : Activity() {
     private lateinit var formatCard: LinearLayout
     private lateinit var isoText: TextView
     private lateinit var driveText: TextView
+    private lateinit var driveStatus: TextView
+    private lateinit var driveBar: LinearLayout
+    private lateinit var detailsButton: Button
+    private var showDetails = false
     private val asked = HashSet<String>()
     private val ejected = HashSet<String>()
     private var wasRunning = false
@@ -258,21 +267,81 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
+    private fun adapter(items: List<String>) = object :
+        ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, items) {
+        private fun paint(v: View) = v.apply { (this as TextView).setTextColor(p.text) }
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup) =
+            paint(super.getView(position, convertView, parent))
+        override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup) =
+            paint(super.getDropDownView(position, convertView, parent))
+    }
+
     private fun spinner(items: List<String>) = Spinner(this).apply {
-        adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, items)
+        adapter = adapter(items)
         minimumHeight = dp(48)
+        // Its own colour and outline, so the open list stands apart from the card under it.
+        setPopupBackgroundDrawable(rounded(p.button, 12).apply { setStroke(dp(1), p.accent) })
+    }
+
+    /** One of the three things the app does: a radio button drawn as a card. */
+    private fun modeCard(title: Int, description: Int, viewId: Int) = RadioButton(this).apply {
+        id = viewId
+        val head = getString(title)
+        text = SpannableString("$head\n${getString(description)}").apply {
+            setSpan(StyleSpan(Typeface.BOLD), 0, head.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(1.15f), 0, head.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(p.muted), head.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        textSize = 13f
+        setTextColor(p.text)
+        buttonDrawable = null
+        val chosen = rounded(p.banner, 14).apply { setStroke(dp(2), p.accent) }
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_checked), chosen)
+            addState(intArrayOf(), rounded(p.card, 14))
+        }
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+    }
+
+    private fun updateDetails() {
+        driveText.visibility = if (showDetails) View.VISIBLE else View.GONE
+        detailsButton.text = getString(R.string.details) + if (showDetails) " ▴" else " ▾"
+    }
+
+    /** The line and bar at the top of the drive card. */
+    private fun setSummary(line: CharSequence, used: Float = -1f, color: Int = p.text) {
+        driveStatus.text = line
+        driveStatus.setTextColor(color)
+        driveStatus.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE
+        driveBar.removeAllViews()
+        driveBar.visibility = if (used < 0) View.GONE else View.VISIBLE
+        if (used < 0) return
+        // A sliver is always shown, so that an empty drive still has a visible bar.
+        val filled = used.coerceIn(0.01f, 1f)
+        driveBar.addView(View(this).apply { setBackgroundColor(p.accent) }, LinearLayout.LayoutParams(0, -1, filled))
+        driveBar.addView(View(this), LinearLayout.LayoutParams(0, -1, 1f - filled))
+    }
+
+    private fun showSummary(bytes: Long, s: DriveSummary?) {
+        if (s == null) return setSummary("${formatSize(bytes)}  •  ${getString(R.string.no_partition)}")
+        val what = s.ventoy?.let { "Ventoy $it" } ?: s.type
+        var line = "${formatSize(bytes)}  •  $what"
+        if (s.ventoy == null && s.label.isNotEmpty()) line += "  •  ${s.label}"
+        if (s.used < 0) return setSummary(line)
+        line += "\n" + getString(R.string.free_of, formatSize(maxOf(0, s.size - s.used)), formatSize(s.size))
+        setSummary(line, s.used.toFloat() / s.size, if (s.ventoy != null) p.accent else p.text)
+    }
+
+    /** Dialogs in the app's colours instead of the system grey. */
+    private fun AlertDialog.Builder.showThemed() = show().apply {
+        window?.setBackgroundDrawable(InsetDrawable(rounded(p.card, 20), dp(16)))
+        listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)
+            .forEach { getButton(it)?.setTextColor(p.accent) }
     }
 
     private fun check(s: Int, on: Boolean) = CheckBox(this).apply {
         text = getString(s)
         isChecked = on
-        setTextColor(p.text)
-        buttonTintList = ColorStateList.valueOf(p.accent)
-    }
-
-    private fun radio(s: Int, viewId: Int) = RadioButton(this).apply {
-        id = viewId
-        text = getString(s)
         setTextColor(p.text)
         buttonTintList = ColorStateList.valueOf(p.accent)
     }
@@ -301,22 +370,34 @@ class MainActivity : Activity() {
         val usbCard = card(root, R.string.usb_drive)
         deviceSpinner = spinner(emptyList())
         usbCard.addView(deviceSpinner)
+        driveStatus = text("", 14f, p.text)
+        usbCard.addView(driveStatus)
+        driveBar = LinearLayout(this).apply {
+            background = rounded(p.track, 3)
+            clipToOutline = true
+            visibility = View.GONE
+        }
+        usbCard.addView(driveBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         val row = LinearLayout(this)
-        row.addView(button(R.string.refresh, p.primary) { asked.clear(); refreshDevices() }, LinearLayout.LayoutParams(0, -2, 1f))
+        detailsButton = button(R.string.details, p.button) { showDetails = !showDetails; updateDetails() }
+        row.addView(detailsButton, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(button(R.string.refresh, p.button) { asked.clear(); refreshDevices() },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         row.addView(button(R.string.eject, p.primary) { eject() },
             LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
-        usbCard.addView(row)
+        usbCard.addView(row, spaced(6))
         driveText = text("", 13f, p.muted).apply { setTextIsSelectable(true) }
         usbCard.addView(driveText)
+        updateDetails()
         deviceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = showDriveInfo()
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
 
-        actionGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        actionGroup.addView(radio(R.string.flash_iso, idFlash))
-        actionGroup.addView(radio(R.string.format_only, idFormat))
-        actionGroup.addView(radio(R.string.ventoy, idVentoy))
+        actionGroup = RadioGroup(this)
+        actionGroup.addView(modeCard(R.string.flash_iso, R.string.flash_desc, idFlash), spaced(12))
+        actionGroup.addView(modeCard(R.string.format_only, R.string.format_desc, idFormat), spaced(8))
+        actionGroup.addView(modeCard(R.string.ventoy, R.string.ventoy_desc, idVentoy), spaced(8))
         root.addView(actionGroup)
 
         flashCard = card(root, R.string.iso_image)
@@ -340,7 +421,19 @@ class MainActivity : Activity() {
         flashCard.addView(verify)
 
         ventoyCard = card(root, R.string.ventoy_title)
-        ventoyCard.addView(text(getString(R.string.ventoy_about, Ventoy.VERSION), 13f, p.muted), spaced(6))
+        ventoyCard.addView(text(getString(R.string.ventoy_short, Ventoy.VERSION), 13f, p.text))
+        val about = text(getString(R.string.ventoy_about, Ventoy.VERSION), 13f, p.muted).apply { visibility = View.GONE }
+        val more = text(getString(R.string.more_info) + "  ▾", 13f, p.accent).apply {
+            setPadding(0, dp(10), 0, dp(6))
+            isClickable = true
+        }
+        more.setOnClickListener {
+            val open = about.visibility != View.VISIBLE
+            about.visibility = if (open) View.VISIBLE else View.GONE
+            more.text = getString(if (open) R.string.less_info else R.string.more_info) + if (open) "  ▴" else "  ▾"
+        }
+        ventoyCard.addView(more)
+        ventoyCard.addView(about)
 
         formatCard = card(root, R.string.disk_tools)
         toolSpinner = spinner(listOf(R.string.tool_format, R.string.tool_clean, R.string.tool_scan, R.string.tool_capacity)
@@ -660,7 +753,7 @@ class MainActivity : Activity() {
                 .setMessage(R.string.ventoy_done)
                 .setPositiveButton(R.string.eject) { _, _ -> eject() }
                 .setNegativeButton(R.string.close, null)
-                .show()
+                .showThemed()
         }
         val failure = FlashState.failure
         if (failure != null && !FlashState.running) {
@@ -686,7 +779,7 @@ class MainActivity : Activity() {
             .setPositiveButton(R.string.retry) { _, _ -> refreshDevices(); deviceSpinner.post { begin() } }
             .setNeutralButton(R.string.copy_log) { _, _ -> copyLog() }
             .setNegativeButton(R.string.close, null)
-            .show()
+            .showThemed()
     }
 
     private fun copyLog() {
@@ -707,23 +800,24 @@ class MainActivity : Activity() {
         val names = if (devices.isEmpty()) listOf(getString(R.string.no_usb)) else devices.map {
             "${it.manufacturerName ?: "USB"} ${it.productName ?: "Storage"}"
         }
-        deviceSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, names)
+        deviceSpinner.adapter = adapter(names)
         deviceSpinner.post { applyState() }
     }
 
     private fun showDriveInfo() {
         applyState()
         val device = selectedDevice()
-        if (device == null) { driveText.text = ""; return }
+        if (device == null) { driveText.text = ""; setSummary(""); return }
         if (FlashState.running) return
         val name = device.deviceName
-        if (name in ejected) { driveText.text = getString(R.string.ejected); return }
+        if (name in ejected) { driveText.text = ""; setSummary(getString(R.string.ejected), color = p.accent); return }
 
         val basic = StringBuilder()
         basic.append("Maker: ${device.manufacturerName ?: "-"}\nProduct: ${device.productName ?: "-"}\n")
         basic.append("ID: %04X:%04X".format(device.vendorId, device.productId))
         if (!usb.hasPermission(device)) {
-            driveText.text = "$basic\n${getString(R.string.need_permission)}"
+            driveText.text = basic
+            setSummary(getString(R.string.need_permission), color = p.warn)
             if (asked.add(name)) requestUsb(device, ACTION_INFO_PERMISSION)
             return
         }
@@ -732,7 +826,8 @@ class MainActivity : Activity() {
         } catch (e: SecurityException) {
             // Not readable on this Android version.
         }
-        driveText.text = "$basic\n${getString(R.string.reading_drive)}"
+        driveText.text = basic
+        setSummary(getString(R.string.reading_drive))
         Thread {
             val result = runCatching {
                 synchronized(FlashState.usbLock) {
@@ -747,17 +842,25 @@ class MainActivity : Activity() {
                             "Link: ${dev.linkInfo()}",
                             "Media: ${if (dev.removableMedia) "removable" else "fixed"}"
                         )
-                        lines.addAll(DriveDetails.describe(dev))
+                        val parts = ArrayList<Pair<Long, Long>>()
+                        lines.addAll(DriveDetails.describe(dev, parts))
+                        val summary = runCatching { DriveDetails.summary(dev, parts) }.getOrNull()
                         // Asked last: some sticks dislike this command.
                         val locked = dev.writeProtected()
                         lines.add("Write protected: ${if (locked == null) "unknown" else if (locked) "YES" else "no"}")
-                        lines.joinToString("\n")
+                        Triple(lines.joinToString("\n"), bytes, summary)
                     }
                 }
             }
             runOnUiThread {
                 if (selectedDevice()?.deviceName != name || name in ejected) return@runOnUiThread
-                driveText.text = "$basic\n" + result.getOrElse { it.message ?: "Cannot read the drive" }
+                result.onSuccess { (details, bytes, summary) ->
+                    driveText.text = "$basic\n$details"
+                    showSummary(bytes, summary)
+                }.onFailure {
+                    driveText.text = basic
+                    setSummary(it.message ?: "Cannot read the drive", color = p.danger)
+                }
             }
         }.start()
     }
@@ -766,7 +869,7 @@ class MainActivity : Activity() {
         val device = selectedDevice() ?: return toast(getString(R.string.no_usb))
         if (FlashState.running) return
         if (!usb.hasPermission(device)) return requestUsb(device, ACTION_INFO_PERMISSION)
-        driveText.text = getString(R.string.ejecting)
+        setSummary(getString(R.string.ejecting))
         Thread {
             val result = runCatching {
                 synchronized(FlashState.usbLock) { UsbBlockDevice.open(usb, device).use { it.eject() } }
@@ -775,9 +878,10 @@ class MainActivity : Activity() {
                 result.onSuccess {
                     ejected.add(device.deviceName)
                     applyState()
-                    driveText.text = getString(R.string.ejected)
+                    driveText.text = ""
+                    setSummary(getString(R.string.ejected), color = p.accent)
                     toast(getString(R.string.ejected))
-                }.onFailure { driveText.text = getString(R.string.failed, it.message) }
+                }.onFailure { setSummary(getString(R.string.failed, it.message), color = p.danger) }
             }
         }.start()
     }
@@ -896,7 +1000,7 @@ class MainActivity : Activity() {
                     .setTitle(R.string.small_title)
                     .setMessage(getString(R.string.small_message, formatSize(capacity), formatSize(needed)))
                     .setPositiveButton(R.string.close, null)
-                    .show()
+                    .showThemed()
                 return
             }
         }
@@ -935,7 +1039,7 @@ class MainActivity : Activity() {
             .setMessage(R.string.skip_message)
             .setNegativeButton(R.string.keep_going, null)
             .setPositiveButton(R.string.skip_verify) { _, _ -> FlashState.skipVerify = true; renderWork() }
-            .show()
+            .showThemed()
     }
 
     private fun cancelJob() {
@@ -943,7 +1047,7 @@ class MainActivity : Activity() {
             .setMessage(R.string.cancel_message)
             .setNegativeButton(R.string.keep_going, null)
             .setPositiveButton(R.string.stop) { _, _ -> FlashState.cancel = true }
-            .show()
+            .showThemed()
     }
 }
 

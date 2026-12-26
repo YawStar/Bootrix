@@ -54,7 +54,8 @@ if [ -n "$VENTOY_TGZ" ]; then
     fsck.exfat -n p1.img >fsck.log 2>&1 || { cat fsck.log; exit 1; }
     tar -xzOf "$VENTOY_TGZ" --wildcards '*/ventoy.disk.img.xz' | xz -dc >efi.img
     dd if=d.img bs=512 skip=$s2 count=$n2 status=none | cmp - efi.img
-    echo "ok Ventoy $1 layout"
+    [ "$(run summary d.img)" = "1.1.19 exFAT Ventoy true" ] || { echo "FAIL Ventoy summary"; run summary d.img; exit 1; }
+    echo "ok Ventoy $1 layout and summary"
   done
   rm -f d.img p1.img efi.img
 else

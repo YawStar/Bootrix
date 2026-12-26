@@ -81,6 +81,13 @@ fun main(a: Array<String>) {
     }
 
     when (a[0]) {
+        "summary" -> {
+            val dev = FileDev(a[1])
+            val parts = ArrayList<Pair<Long, Long>>()
+            DriveDetails.describe(dev, parts)
+            val s = DriveDetails.summary(dev, parts)!!
+            println("${s.ventoy} ${s.type} ${s.label} ${s.used >= 0}")
+        }
         "ventoy" -> {
             // ventoy <image> <MBR|GPT> <cache dir> <url>
             val archive = Ventoy.fetch(java.io.File(a[3]), Quiet, a[4])

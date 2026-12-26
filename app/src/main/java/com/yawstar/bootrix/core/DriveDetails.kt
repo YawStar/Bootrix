@@ -8,9 +8,14 @@ fun formatSize(bytes: Long): String = when {
     else -> "$bytes bytes"
 }
 
+/** What the drive card shows. [used] is -1 when it cannot be told. */
+class DriveSummary(val ventoy: String?, val type: String, val label: String, val size: Long, val used: Long)
+
+private class Volume(val type: String, val label: String, val size: Long, val used: Long)
+
 /** Read-only description of what is currently on a drive. */
 object DriveDetails {
-    fun describe(dev: BlockDevice): List<String> {
+    fun describe(dev: BlockDevice, found: MutableList<Pair<Long, Long>>? = null): List<String> {
         if (dev.blockSize != 512) return listOf("Unsupported sector size: ${dev.blockSize}")
         val out = ArrayList<String>()
         val first = read(dev, 0, 1) ?: return listOf("Cannot read the first sector")
@@ -18,6 +23,7 @@ object DriveDetails {
         if (fileSystem(first) != null) {
             out.add("Partition table: none (whole drive formatted)")
             out.add(volume(dev, 0, dev.blockCount))
+            found?.add(0L to dev.blockCount)
             return out
         }
         val iso = isoLabel(dev)
@@ -56,8 +62,47 @@ object DriveDetails {
             }
         }
         if (parts.isEmpty()) out.add("No partitions")
+        found?.addAll(parts)
         parts.forEachIndexed { i, (start, sectors) -> out.add("${i + 1}) " + volume(dev, start, sectors)) }
         return out
+    }
+
+    /** A short view of the first volume, from the partitions that [describe] found. */
+    fun summary(dev: BlockDevice, parts: List<Pair<Long, Long>>): DriveSummary? {
+        val (start, sectors) = parts.firstOrNull() ?: return null
+        val first = info(dev, start, sectors) ?: return null
+        val ventoy = parts.getOrNull(1)?.takeIf { it.second == 65536L }?.let { ventoyVersion(dev, it.first) }
+        return DriveSummary(ventoy, first.type, first.label, first.size, first.used)
+    }
+
+    /** The version written in /grub/grub.cfg on a FAT16 VTOYEFI partition, or null. */
+    private fun ventoyVersion(dev: BlockDevice, start: Long): String? {
+        val b = read(dev, start, 1) ?: return null
+        if (fileSystem(b) != "FAT16" || String(b, 43, 11, Charsets.US_ASCII).trim() != "VTOYEFI") return null
+        val spc = b.u8(13)
+        val fatAt = start + b.le16(14)
+        val rootAt = fatAt + b.u8(16) * b.le16(22)
+        val rootSectors = b.le16(17) * 32 / 512
+        if (spc == 0 || rootSectors !in 1..64) return null
+        val fat = read(dev, fatAt, minOf(b.le16(22), 256)) ?: return null
+
+        fun chain(first: Int, limit: Int): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            var c = first
+            while (c >= 2 && c < 0xFFF0 && c * 2 + 1 < fat.size && out.size() < limit) {
+                out.write(read(dev, rootAt + rootSectors + (c - 2L) * spc, spc) ?: break)
+                c = fat.le16(c * 2)
+            }
+            return out.toByteArray()
+        }
+        fun find(dir: ByteArray, name: String): Int? = (0..dir.size - 32 step 32)
+            .firstOrNull { String(dir, it, 11, Charsets.US_ASCII) == name }?.let { dir.le16(it + 26) }
+
+        val root = read(dev, rootAt, rootSectors) ?: return null
+        val grub = find(root, "GRUB       ") ?: return null
+        val config = find(chain(grub, 65536), "GRUB    CFG") ?: return null
+        val text = String(chain(config, 200_000), Charsets.US_ASCII) // set far down the file
+        return Regex("VENTOY_VERSION=\"([0-9.]+)\"").find(text)?.groupValues?.get(1)
     }
 
     private fun read(dev: BlockDevice, lba: Long, sectors: Int): ByteArray? {
@@ -83,7 +128,15 @@ object DriveDetails {
     }
 
     private fun volume(dev: BlockDevice, start: Long, sectors: Long): String {
-        val boot = read(dev, start, 1) ?: return "${formatSize(sectors * 512)}: outside the drive"
+        val v = info(dev, start, sectors) ?: return "${formatSize(sectors * 512)}: outside the drive"
+        val sb = StringBuilder("${v.type}  ${formatSize(v.size)}")
+        if (v.label.isNotBlank()) sb.append("  \"${v.label}\"")
+        if (v.used >= 0) sb.append("\n    used about ${formatSize(v.used)}, free ${formatSize(maxOf(0, v.size - v.used))}")
+        return sb.toString()
+    }
+
+    private fun info(dev: BlockDevice, start: Long, sectors: Long): Volume? {
+        val boot = read(dev, start, 1) ?: return null
         var type = fileSystem(boot)
         if (type == null) {
             val ext = read(dev, start + 2, 1)
@@ -110,10 +163,7 @@ object DriveDetails {
         } catch (e: IndexOutOfBoundsException) {
             type += " (damaged)"
         }
-        val sb = StringBuilder("$type  ${formatSize(sectors * 512)}")
-        if (label.isNotBlank()) sb.append("  \"${label.trim()}\"")
-        if (used >= 0) sb.append("\n    used about ${formatSize(used)}, free ${formatSize(maxOf(0, sectors * 512 - used))}")
-        return sb.toString()
+        return Volume(type!!, label.trim().trim('\u0000'), sectors * 512, used)
     }
 
     /** Returns label and used bytes (-1 if unknown). */

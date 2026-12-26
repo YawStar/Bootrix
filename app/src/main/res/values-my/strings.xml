@@ -17,10 +17,10 @@
     <string name="verify">ရေးပြီးလျှင် ပြန်စစ်မည်</string>
     <string name="file_system">File system</string>
     <string name="options">3. ရွေးချယ်စရာများ</string>
-    <string name="scheme">Partition scheme (Windows / Format)</string>
+    <string name="scheme">Partition scheme</string>
     <string name="scheme_mbr">MBR — Legacy BIOS + UEFI</string>
     <string name="scheme_gpt">GPT — UEFI သာ</string>
-    <string name="volume_label">Volume label (Windows / Format)</string>
+    <string name="volume_label">Volume label</string>
     <string name="start">စတင်မည်</string>
     <string name="cancel">ရပ်မည်</string>
     <string name="cancel_message">ရပ်မလား။ ပြန်မရေးမချင်း USB ကို သုံး၍ရမည် မဟုတ်ပါ။</string>
@@ -157,4 +157,13 @@
     <string name="erase_action_ventoy">ဖျက်ပြီး ထည့်မည်</string>
     <string name="ventoy_done_title">Ventoy ထည့်ပြီးပါပြီ</string>
     <string name="ventoy_done">1. Eject လုပ်ပြီး drive ကို ဖြုတ်၍ ပြန်တပ်ပါ။\n2. \"Ventoy\" အမည်ရှိ drive ထဲသို့ ISO ဖိုင်များ ကူးထည့်ပါ (file manager သို့မဟုတ် PC ဖြင့်)။ Format မချပါနှင့်။\n3. PC ကို USB မှ boot တင်ပြီး ISO ရွေးပါ။\n\nSecure Boot ဖွင့်ထားလျှင် ပထမအကြိမ်တွင် Ventoy ၏ key ကို enroll လုပ်ခိုင်းနိုင်ပါသည်။</string>
+    <string name="details">အသေးစိတ်</string>
+    <string name="flash_desc">ISO သို့ image တစ်ခုကို drive ထဲ ရေးမည်</string>
+    <string name="format_desc">Format ချ၊ ရှင်းလင်း၊ စစ်ဆေးမည်</string>
+    <string name="ventoy_desc">Drive တစ်ခုတွင် ISO များစွာ၊ boot တွင် ရွေးမည်</string>
+    <string name="ventoy_short">Ventoy %1$s ထည့်ပြီး ISO ဖိုင်များ ကူးထည့်ရုံပါပဲ။</string>
+    <string name="more_info">အသေးစိတ် ကြည့်ရန်</string>
+    <string name="less_info">ပိတ်ရန်</string>
+    <string name="no_partition">Format မချရသေးပါ</string>
+    <string name="free_of">%2$s အနက် %1$s လွတ်</string>
 </resources>
