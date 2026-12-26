@@ -1,3 +1,4 @@
+import java.io.File
 import com.yawstar.bootrix.core.*
 import java.io.RandomAccessFile
 
@@ -58,6 +59,27 @@ class BadSectors(private val real: BlockDevice) : BlockDevice by real {
 }
 
 fun main(a: Array<String>) {
+    if (a[0] == "wimfile") {
+        // wimfile <wim> <path> <out>
+        RandomAccessFile(a[1], "r").use { f ->
+            val src = object : RandomSource {
+                override val size = f.length()
+                override fun read(pos: Long, buf: ByteArray, off: Int, len: Int) { f.seek(pos); f.readFully(buf, off, len) }
+            }
+            val data = WimReader(src).file(a[2]) ?: error("not found")
+            File(a[3]).writeBytes(data)
+        }
+        return
+    }
+    if (a[0] == "sum") {
+        val bytes = File(a[1]).readBytes()
+        val h = Checksums.compute(BytesSource(bytes)) { true }!!
+        check(Checksums.match(h, "  " + h.getValue("SHA-256").uppercase() + "  x.iso") == "SHA-256")
+        check(Checksums.match(h, "abc") == null)
+        println(h.getValue("SHA-256") + " " + h.getValue("SHA-1") + " " + h.getValue("MD5"))
+        return
+    }
+
     when (a[0]) {
         "format" -> Flasher.format(FileDev(a[1]), FileSystemType.valueOf(a[2]), PartitionScheme.valueOf(a[3]), "BOOTRIX", Quiet)
         "flash" -> Flasher.flash(FileSrc(a[1]), FileDev(a[2]),

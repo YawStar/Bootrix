@@ -4,6 +4,28 @@ package com.yawstar.bootrix.core
 object WindowsWriter {
     private const val FAT_MAX = 0xFFFFFFFFL
 
+    /** bootmgfw.efi for a 64-bit installer that has UEFI boot data but no loader file. */
+    private fun win7Loader(files: List<Pair<String, RandomSource>>, progress: Progress): ByteArray? {
+        fun find(path: String) = files.firstOrNull { it.first.equals(path, true) }?.second
+        if (find("efi/microsoft/boot/bcd") == null) return null
+        val wim = find("sources/install.wim") ?: return null
+        return try {
+            WimReader(wim).file("Windows/Boot/EFI/bootmgfw.efi")?.takeIf { isX64(it) }
+        } catch (e: BootrixException) {
+            progress.log("UEFI loader not added: ${e.message}")
+            null
+        } catch (e: IndexOutOfBoundsException) {
+            progress.log("UEFI loader not added: install.wim is damaged")
+            null
+        }
+    }
+
+    private fun isX64(pe: ByteArray): Boolean {
+        if (pe.size < 64 || pe[0] != 'M'.code.toByte() || pe[1] != 'Z'.code.toByte()) return false
+        val at = pe.le32(0x3C).toInt()
+        return at > 0 && at + 6 <= pe.size && pe.le16(at + 4) == 0x8664
+    }
+
     fun write(iso: RandomSource, dev: BlockDevice, o: FlashOptions, info: IsoInfo, progress: Progress) {
         val root = IsoImage.open(iso)
         val folders = ArrayList<String>()
@@ -45,9 +67,18 @@ object WindowsWriter {
             }
         }
 
-        if (o.scheme == PartitionScheme.GPT && !info.hasUefi)
+        var uefi = info.hasUefi
+        if (!uefi) win7Loader(files, progress)?.let { loader ->
+            // Windows 7 keeps its UEFI loader inside install.wim only.
+            val efi = folders.firstOrNull { it.equals("efi", true) } ?: "efi".also { folders.add(it) }
+            val boot = folders.firstOrNull { it.equals("$efi/boot", true) } ?: "$efi/boot".also { folders.add(it) }
+            files.add("$boot/bootx64.efi" to BytesSource(loader))
+            uefi = true
+            progress.log("Windows 7: added the UEFI loader from install.wim (turn Secure Boot off)")
+        }
+        if (o.scheme == PartitionScheme.GPT && !uefi)
             throw BootrixException("This ISO has no UEFI boot file. Choose MBR (Legacy BIOS)")
-        if (!info.hasUefi) progress.log("No UEFI boot file in this ISO: it will boot in Legacy BIOS mode only")
+        if (!uefi) progress.log("No UEFI boot file in this ISO: it will boot in Legacy BIOS mode only")
 
         // Two-partition layout: FAT32 boots Windows PE, exFAT holds Setup's sources.
         // boot, efi and support are needed on both (Windows 11 24H2 and later).

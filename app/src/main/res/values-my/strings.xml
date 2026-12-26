@@ -144,4 +144,9 @@
     <string name="update_failed">စစ်၍ မရပါ။ Internet စစ်ပါ။</string>
     <string name="small_title">USB အရွယ် မလောက်ပါ</string>
     <string name="small_message">USB တွင် %1$s သာရှိပြီး ဤ ISO အတွက် %2$s ခန့် လိုပါသည်။ ပိုကြီးသော USB သုံးပါ။</string>
+    <string name="checksum">Checksum စစ်ရန် (SHA-256)</string>
+    <string name="checksum_hint">Official website မှ တန်ဖိုးကို ဤနေရာတွင် ထည့်ပါ</string>
+    <string name="checksum_working">တွက်နေသည်… %1$d%%</string>
+    <string name="checksum_match">✓ %1$s ကိုက်ညီပါသည်</string>
+    <string name="checksum_differs">✗ မကိုက်ညီပါ။ Official site မှ ISO ကို ပြန် download လုပ်ပါ။</string>
 </resources>

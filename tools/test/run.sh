@@ -164,6 +164,40 @@ wimlib-imagex verify parts/install.swm --ref="parts/*.swm" >verify.log 2>&1 || {
 wimlib-imagex apply parts/install.swm 1 applied --ref="parts/*.swm" >/dev/null
 diff -r payload applied && echo "ok split WIM applies cleanly"
 
+echo "== checksum"
+head -c 3000000 /dev/urandom > sum.bin
+set -- $(run sum sum.bin)
+[ "$1" = "$(sha256sum sum.bin | cut -d' ' -f1)" ]; [ "$2" = "$(sha1sum sum.bin | cut -d' ' -f1)" ]; [ "$3" = "$(md5sum sum.bin | cut -d' ' -f1)" ]
+echo "ok checksum"
+
+echo "== WIM file extraction (LZX, XPRESS, none)"
+mkdir -p wx/Windows/Boot/EFI
+# real x86 code (exercises LZX call translation), text, and incompressible bytes
+cat /usr/bin/bash > wx/Windows/Boot/EFI/bootmgfw.efi
+head -c 70000 /dev/urandom > wx/Windows/random.bin
+yes "Bootrix bootrix" | head -c 300000 > wx/Windows/text.txt
+head -c 200000 /dev/zero > wx/Windows/zero.bin
+for c in LZX XPRESS none; do
+  rm -f w.wim; wimlib-imagex capture wx w.wim --compress=$c >/dev/null
+  for f in Windows/Boot/EFI/bootmgfw.efi Windows/random.bin Windows/text.txt Windows/zero.bin; do
+    run wimfile w.wim $f out.bin; cmp out.bin wx/$f
+  done
+  echo "ok $c"
+done
+
+echo "== Windows 7 UEFI loader from install.wim"
+mkdir -p w7/iso/efi/microsoft/boot w7/iso/sources w7/wim/Windows/Boot/EFI
+echo bcd > w7/iso/efi/microsoft/boot/bcd
+echo mgr > w7/iso/bootmgr
+python3 -c "import os,struct; b=bytearray(os.urandom(600000)); b[:2]=b'MZ'; b[60:64]=struct.pack('<I',64); b[64:70]=b'PE\\0\\0'+struct.pack('<H',0x8664); open('w7/wim/Windows/Boot/EFI/bootmgfw.efi','wb').write(b)"
+wimlib-imagex capture w7/wim w7/iso/sources/install.wim --compress=LZX >/dev/null
+genisoimage -quiet -udf -J -V WIN7 -o w7.iso w7/iso
+rm -f d.img; truncate -s 1G d.img
+run flash w7.iso d.img GPT >w7.log 2>&1 || { cat w7.log; echo "FAIL win7"; exit 1; }
+mcopy -o -i d.img@@1M ::efi/boot/bootx64.efi w7.efi
+cmp w7.efi w7/wim/Windows/Boot/EFI/bootmgfw.efi
+echo "ok Windows 7 GPT with efi/boot/bootx64.efi"
+
 echo "== DD mode + verify"
 head -c 5000000 /dev/urandom > h.iso
 python3 -c "

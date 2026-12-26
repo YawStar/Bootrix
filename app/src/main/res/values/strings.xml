@@ -145,4 +145,9 @@
     <string name="update_failed">Could not check. Check the internet connection.</string>
     <string name="small_title">The USB drive is too small</string>
     <string name="small_message">The drive holds %1$s but this ISO needs about %2$s. Use a larger drive.</string>
+    <string name="checksum">Check checksum (SHA-256)</string>
+    <string name="checksum_hint">Paste the value from the official website</string>
+    <string name="checksum_working">Calculating… %1$d%%</string>
+    <string name="checksum_match">✓ %1$s matches</string>
+    <string name="checksum_differs">✗ Does not match. Download the ISO again from the official site.</string>
 </resources>

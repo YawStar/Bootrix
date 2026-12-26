@@ -114,6 +114,8 @@ class MainActivity : Activity() {
     private var isoSize = 0L
     private var sheet: Dialog? = null
     private var warning: Dialog? = null
+    private var checksum: Dialog? = null
+    private lateinit var checksumButton: Button
     private val driveSizes = HashMap<String, Long>()
     private lateinit var status: TextView
     private lateinit var logView: TextView
@@ -205,6 +207,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         unregisterReceiver(receiver)
         warning?.dismiss()
+        checksum?.dismiss()
         sheet?.dismiss()
         super.onDestroy()
     }
@@ -312,6 +315,12 @@ class MainActivity : Activity() {
         isoText = text(getString(R.string.no_iso), 13f, p.muted).apply { setTextIsSelectable(true) }
         flashCard.addView(isoText)
         flashCard.addView(button(R.string.select_iso, p.primary) { pickIso() })
+        checksumButton = button(R.string.checksum, p.button) {
+            val uri = isoUri
+            if (uri != null && checksum?.isShowing != true) checksum = ChecksumDialog.show(this, p, uri, isoName)
+        }
+        checksumButton.visibility = View.GONE
+        flashCard.addView(checksumButton)
         flashCard.addView(text(getString(R.string.write_mode), 12f, p.muted))
         modeSpinner = spinner(
             listOf(getString(R.string.mode_auto), getString(R.string.mode_dd), getString(R.string.mode_windows))
@@ -535,6 +544,7 @@ class MainActivity : Activity() {
         val ready = usbReady()
         val flash = actionGroup.checkedRadioButtonId == idFlash
         val haveIso = isoInfo != null
+        checksumButton.visibility = if (haveIso) View.VISIBLE else View.GONE
         lockable.forEach { if (it !is TextView || it is Button) enable(it, !running) }
         enable(actionGroup, !running && ready)
         enable(flashCard, !running && ready)
