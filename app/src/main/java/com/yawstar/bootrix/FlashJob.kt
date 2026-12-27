@@ -75,6 +75,13 @@ object FlashState {
 
     fun logText(): String = synchronized(lines) { lines.joinToString("\n") }
 
+    /** Empties the log and the result line under the Start button. */
+    fun clearLog() {
+        synchronized(lines) { lines.clear() }
+        if (!running) stage = ""
+        changed()
+    }
+
     fun reset() {
         synchronized(lines) { lines.clear() }
         cancel = false

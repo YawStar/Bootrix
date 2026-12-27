@@ -408,7 +408,7 @@ class SettingsActivity : Activity() {
 
     private fun backupPick() {
         if (busy) return toast(getString(R.string.working))
-        val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        val day = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         startActivityForResult(
             Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "Bootrix-backup-$day.zip"),

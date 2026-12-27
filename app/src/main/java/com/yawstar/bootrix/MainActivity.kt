@@ -301,7 +301,10 @@ class MainActivity : Activity() {
     }
 
     /** A button with a small picture in front of its words, both centred. */
-    private fun iconButton(s: Int, icon: Int, color: Int, onClick: () -> Unit) = button(s, color, onClick).apply {
+    private fun iconButton(s: Int, icon: Int, color: Int, onClick: () -> Unit) =
+        button(s, color, onClick).also { label(it, s, icon, color) }
+
+    private fun label(b: Button, s: Int, icon: Int, color: Int) = b.run {
         val picture = getDrawable(icon)!!.mutate()
         picture.setBounds(0, 0, dp(18), dp(18))
         picture.setTint(p.on(color))
@@ -309,6 +312,16 @@ class MainActivity : Activity() {
             setSpan(CenteredImage(picture), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         setPadding(dp(6), 0, dp(6), 0)
+    }
+
+    /** Equal buttons on one line each: longer words shrink instead of wrapping out of sight. */
+    private fun buttonRow(vararg buttons: Button) = LinearLayout(this).also { row ->
+        buttons.forEachIndexed { i, b ->
+            b.maxLines = 1
+            b.setPadding(dp(4), 0, dp(4), 0)
+            b.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_SP)
+            row.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f).apply { if (i > 0) leftMargin = dp(8) })
+        }
     }
 
     /** What is on the drive and what the drive is, in a window of its own. */
@@ -486,18 +499,11 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         usbCard.addView(driveBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(4); bottomMargin = dp(4) })
-        val row = LinearLayout(this)
-        // Three equal buttons on one line each: longer words shrink instead of wrapping out of sight.
-        listOf(
+        val row = buttonRow(
             iconButton(R.string.details, R.drawable.ic_info, p.button) { showDetails() },
             iconButton(R.string.refresh, R.drawable.ic_refresh, p.button) { asked.clear(); refreshDevices() },
             iconButton(R.string.eject, R.drawable.ic_eject, p.primary) { eject() }
-        ).forEachIndexed { i, b ->
-            b.maxLines = 1
-            b.setPadding(dp(4), 0, dp(4), 0)
-            b.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_SP)
-            row.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f).apply { if (i > 0) leftMargin = dp(8) })
-        }
+        )
         usbCard.addView(row, spaced(6))
         deviceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = showDriveInfo()
@@ -513,7 +519,7 @@ class MainActivity : Activity() {
         flashCard = card(root, R.string.iso_image)
         isoText = text(getString(R.string.no_iso), 13f, p.muted).apply { setTextIsSelectable(true) }
         flashCard.addView(isoText)
-        flashCard.addView(button(R.string.select_iso, p.primary) { pickIso() }, spaced(8))
+        flashCard.addView(iconButton(R.string.select_iso, R.drawable.ic_folder, p.primary) { pickIso() }, spaced(8))
         checksumButton = button(R.string.checksum, p.button) {
             val uri = isoUri
             if (uri != null && checksum?.isShowing != true) checksum = ChecksumDialog.show(this, p, uri, isoName)
@@ -586,11 +592,14 @@ class MainActivity : Activity() {
 
         stepHint = text("", 13f, p.accent)
         root.addView(stepHint)
-        start = button(R.string.start, p.primary) { if (FlashState.running) cancelJob() else begin() }
+        start = iconButton(R.string.start, R.drawable.ic_bolt, p.primary) { if (FlashState.running) cancelJob() else begin() }
         root.addView(start, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(16) })
         status = text("", 14f, p.accent)
         root.addView(status)
-        root.addView(button(R.string.copy_log, p.button) { copyLog() }, spaced(8))
+        root.addView(buttonRow(
+            iconButton(R.string.copy_log, R.drawable.ic_copy, p.button) { copyLog() },
+            iconButton(R.string.clear_log, R.drawable.ic_delete, p.button) { FlashState.clearLog() }
+        ), spaced(8))
         logView = text("", 11f, p.muted).apply { typeface = Typeface.MONOSPACE }
         root.addView(logView)
 
@@ -1035,7 +1044,8 @@ class MainActivity : Activity() {
         renderWork()
         status.text = if (FlashState.running) "" else FlashState.stage
         logView.text = FlashState.logText().lines().takeLast(40).joinToString("\n")
-        start.text = getString(if (FlashState.running) R.string.cancel else R.string.start)
+        if (FlashState.running) label(start, R.string.cancel, R.drawable.ic_close, p.primary)
+        else label(start, R.string.start, R.drawable.ic_bolt, p.primary)
         val copied = FlashState.copied
         if (copied != null && !FlashState.running) {
             FlashState.copied = null

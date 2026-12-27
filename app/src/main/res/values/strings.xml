@@ -227,4 +227,5 @@
     <string name="restore_done_settings">Settings restored. There was no Ventoy file to restore.</string>
     <string name="vtoy_downloading">Downloading Ventoy</string>
     <string name="vtoy_reading">Reading file</string>
+    <string name="clear_log">Clear log</string>
 </resources>
