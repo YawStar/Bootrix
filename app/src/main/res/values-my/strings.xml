@@ -50,9 +50,9 @@
     <string name="err_iso">ISO ကို ဖုန်း storage ထဲ ကူးပြီး ဖိုင်ကို စစ်ကာ ပြန်ရွေးပါ။</string>
     <string name="err_other_title">မပြီးမြောက်ပါ</string>
     <string name="err_other">အောက်ပါ အသေးစိတ်ကို ကြည့်ပါ။</string>
-    <string name="eject">Eject</string>
-    <string name="ejected">Eject ပြီးပါပြီ။ USB ဖြုတ်နိုင်ပါပြီ။</string>
-    <string name="ejecting">Eject လုပ်နေသည်…</string>
+    <string name="eject">ဖြုတ်မည်</string>
+    <string name="ejected">ဖြုတ်ပြီးပါပြီ။ USB ကို ဆွဲထုတ်နိုင်ပါပြီ။</string>
+    <string name="ejecting">ဖြုတ်နေသည်…</string>
     <string name="reading_drive">USB ကို ဖတ်နေသည်…</string>
     <string name="need_permission">အချက်အလက် အပြည့်ကြည့်ရန် USB ခွင့်ပြုပါ။</string>
     <string name="disk_tools">2. Drive Tools</string>
@@ -93,7 +93,7 @@
     <string name="ready_title">USB အသင့်ဖြစ်ပါပြီ</string>
     <string name="ready_written">“%1$s” ကို USB ထဲ ရေးပြီးပါပြီ။</string>
     <string name="ready_unverified">ပြန်စစ်ခြင်းကို ကျော်ထားပါသည်။</string>
-    <string name="next_eject">ဒီနေရာမှ Eject လုပ်ပြီး USB ဖြုတ်ပါ။</string>
+    <string name="next_eject">ဒီနေရာမှာ “ဖြုတ်မည်” ကို နှိပ်ပြီးမှ USB ကို ဆွဲထုတ်ပါ။</string>
     <string name="next_plug">PC ပိတ်ထားစဉ် USB တပ်ပါ။</string>
     <string name="next_key">PC ဖွင့်ပြီး boot menu key ကို ချက်ချင်း နှိပ်ပါ။</string>
     <string name="next_choose">ပေါ်လာသော boot menu မှ USB ကို ရွေးပါ။</string>
@@ -136,7 +136,7 @@
     <string name="license">License</string>
     <string name="guide">လမ်းညွှန်</string>
     <string name="guide_hint">အသုံးပြုနည်းနှင့် ဖြစ်တတ်သော ပြဿနာများ</string>
-    <string name="guide_text">1. OTG adapter ဖြင့် USB ကို ဖုန်းမှာ တပ်ပြီး ခွင့်ပြုပါ။\n2. Single Boot ကို ရွေးပြီး .iso ဖိုင် ရွေးပါ။\n3. Options စစ်ပြီး START နှိပ်၍ အတည်ပြုပါ။ USB ထဲက data အားလုံး ပျက်ပါမည်။\n4. ပြီးသည်အထိ ဖုန်းနှင့် USB ကို မလှုပ်ပါနှင့်။ ပြီးလျှင် Eject နှိပ်ပါ။\n5. PC တွင် boot menu ဖွင့်ပြီး USB ကို ရွေးပါ။\n\nဖြစ်တတ်သော ပြဿနာများ\n• USB မပေါ်လျှင်: ပြန်တပ်ပါ၊ OTG adapter ပြောင်းပါ၊ ဖုန်း settings တွင် OTG ဖွင့်ပါ။\n• ရေးနေစဉ် ရပ်သွား / Not responding: adapter ပြောင်းပြီး မလှုပ်အောင်ထားပါ။ Drive Tools အောက်မှ Check disk စစ်ပါ။\n• မျက်နှာပြင်ပိတ်လျှင် ရပ်သွား: Settings → Ignore battery optimization။ ဖုန်းအချို့တွင် Auto-start ပါ ခွင့်ပြုရပါမည်။\n• PC က USB မှ မတက်: BIOS အဟောင်းအတွက် MBR၊ UEFI အတွက် GPT သုံးပါ။ လိုအပ်လျှင် Secure Boot ပိတ်ပါ။\n• Windows ကူးချိန်တွင် ဖိုင်အမည်များ ပြပါသည်။ Linux ISO အများစုကို raw image အဖြစ် ကူးသဖြင့် ဖိုင်အမည် မပေါ်ပါ။</string>
+    <string name="guide_text">1. OTG adapter ဖြင့် USB ကို ဖုန်းမှာ တပ်ပြီး ခွင့်ပြုပါ။\n2. Single Boot ကို ရွေးပြီး .iso ဖိုင် ရွေးပါ။\n3. Options စစ်ပြီး START နှိပ်၍ အတည်ပြုပါ။ USB ထဲက data အားလုံး ပျက်ပါမည်။\n4. ပြီးသည်အထိ ဖုန်းနှင့် USB ကို မလှုပ်ပါနှင့်။ ပြီးလျှင် “ဖြုတ်မည်” ကို နှိပ်ပါ။\n5. PC တွင် boot menu ဖွင့်ပြီး USB ကို ရွေးပါ။\n\nဖြစ်တတ်သော ပြဿနာများ\n• USB မပေါ်လျှင်: ပြန်တပ်ပါ၊ OTG adapter ပြောင်းပါ၊ ဖုန်း settings တွင် OTG ဖွင့်ပါ။\n• ရေးနေစဉ် ရပ်သွား / Not responding: adapter ပြောင်းပြီး မလှုပ်အောင်ထားပါ။ Drive Tools အောက်မှ Check disk စစ်ပါ။\n• မျက်နှာပြင်ပိတ်လျှင် ရပ်သွား: Settings → Ignore battery optimization။ ဖုန်းအချို့တွင် Auto-start ပါ ခွင့်ပြုရပါမည်။\n• PC က USB မှ မတက်: BIOS အဟောင်းအတွက် MBR၊ UEFI အတွက် GPT သုံးပါ။ လိုအပ်လျှင် Secure Boot ပိတ်ပါ။\n• Windows ကူးချိန်တွင် ဖိုင်အမည်များ ပြပါသည်။ Linux ISO အများစုကို raw image အဖြစ် ကူးသဖြင့် ဖိုင်အမည် မပေါ်ပါ။</string>
     <string name="checking_updates">စစ်နေသည်…</string>
     <string name="up_to_date">နောက်ဆုံး version ဖြစ်ပါသည်</string>
     <string name="update_found">Version %1$s ရနိုင်ပါပြီ။</string>
@@ -223,4 +223,6 @@
     <string name="restore_untested">ဒီ backup ထဲက Ventoy %1$s ကို app ထဲက checksum နဲ့ မစစ်နိုင်ပါ။ ကိုယ်တိုင်လုပ်ထားသော backup ဖြစ်မှ restore လုပ်ပါ။</string>
     <string name="restore_done">Ventoy ဖိုင်ပါ ပြန်ရပါပြီ။</string>
     <string name="restore_done_settings">Setting များ ပြန်ရပါပြီ။ Ventoy ဖိုင် မပါပါ။</string>
+    <string name="vtoy_downloading">Ventoy ကို download လုပ်နေသည်</string>
+    <string name="vtoy_reading">ဖိုင်ကို ဖတ်နေသည်</string>
 </resources>

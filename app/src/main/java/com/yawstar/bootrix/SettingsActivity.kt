@@ -46,12 +46,17 @@ private const val GUIDE = 5
 private const val LICENSE = 6
 private const val VENTOY = 7
 private const val PICK_VENTOY = 3
+private const val NO_BAR = -1f
 private const val SAVE_BACKUP = 4
 private const val OPEN_BACKUP = 5
 
 // Outlives the screen, so that leaving and returning shows the running download.
 @Volatile private var busy = false
 @Volatile private var ventoyMessage = ""
+/** How far the download or file reading is: NO_BAR, or 0 to 1 (0 while the size is unknown). */
+@Volatile private var ventoyFraction = NO_BAR
+/** Redraws the Ventoy page that is on screen, which may not be the one that started the work. */
+private var ventoyChanged: (() -> Unit)? = null
 
 /** Settings with sub pages: display mode, app theme and language. */
 class SettingsActivity : Activity() {
@@ -60,7 +65,6 @@ class SettingsActivity : Activity() {
     private lateinit var heading: TextView
     private lateinit var scroll: ScrollView
     private var shownPage = -1
-    private var ventoyStatus: TextView? = null
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.localized(base))
 
@@ -324,14 +328,28 @@ class SettingsActivity : Activity() {
         if (file != null) entry(body, R.string.vtoy_delete, formatSize(file.length()), R.drawable.ic_license) {
             if (!busy) { VentoyStore.delete(this); show() }
         }
-        ventoyStatus = text(ventoyMessage, 14f, p.accent).apply { setPadding(dp(24), dp(12), dp(24), 0) }
-        body.addView(ventoyStatus)
+        val line = text("", 14f, p.accent).apply { setPadding(dp(24), dp(12), dp(24), 0) }
+        body.addView(line)
+        val bar = SlimProgressBar(this, p)
+        body.addView(bar, LinearLayout.LayoutParams(-1, -2).apply {
+            leftMargin = dp(24); rightMargin = dp(24); topMargin = dp(8)
+        })
+        fun draw() {
+            line.text = ventoyMessage
+            val shown = busy && ventoyFraction != NO_BAR
+            bar.visibility = if (shown) View.VISIBLE else View.GONE
+            bar.setRunning(shown)
+            bar.setFraction(if (shown) ventoyFraction else 0f)
+        }
+        draw()
+        val startedBusy = busy
+        ventoyChanged = { if (page == VENTOY && !isDestroyed) { if (startedBusy && !busy) show() else draw() } }
         paragraph(body, getString(R.string.vtoy_note))
     }
 
     private fun status(message: String) = runOnUiThread {
         ventoyMessage = message
-        ventoyStatus?.text = message
+        ventoyChanged?.invoke()
     }
 
     /** Runs a download, import or check away from the screen, one at a time. */
@@ -341,15 +359,19 @@ class SettingsActivity : Activity() {
         status(getString(R.string.working))
         Thread {
             val result = runCatching(work)
+            ventoyFraction = NO_BAR
             busy = false
             result.onFailure { status(it.message ?: it.javaClass.simpleName) }
-            runOnUiThread { if (!isDestroyed && page == VENTOY) show() }
+            runOnUiThread { if (!isDestroyed && page == VENTOY) show() else ventoyChanged?.invoke() }
         }.start()
     }
 
     private val progress = object : Progress {
         override fun update(stage: String, done: Long, total: Long) {
-            val line = "$stage… ${formatSize(done)}"
+            val label = getString(if (stage.startsWith("Downloading")) R.string.vtoy_downloading else R.string.vtoy_reading)
+            ventoyFraction = if (total > 0) done.toFloat() / total else 0f
+            val line = if (total > 0) "$label… ${done * 100 / total}%  •  ${formatSize(done)} / ${formatSize(total)}"
+            else "$label… ${formatSize(done)}"
             if (line != ventoyMessage) status(line)
         }
         override fun log(message: String) {}
@@ -408,6 +430,7 @@ class SettingsActivity : Activity() {
         toast(getString(R.string.working))
         Thread {
             val result = runCatching(work)
+            ventoyFraction = NO_BAR
             busy = false
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread

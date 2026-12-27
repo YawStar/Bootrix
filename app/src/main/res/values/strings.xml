@@ -225,4 +225,6 @@
     <string name="restore_untested">Ventoy %1$s in this backup cannot be checked against the app’s built-in checksum. Restore it only if you made this backup yourself.</string>
     <string name="restore_done">Restored, including the Ventoy file.</string>
     <string name="restore_done_settings">Settings restored. There was no Ventoy file to restore.</string>
+    <string name="vtoy_downloading">Downloading Ventoy</string>
+    <string name="vtoy_reading">Reading file</string>
 </resources>

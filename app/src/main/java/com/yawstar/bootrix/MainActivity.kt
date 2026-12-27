@@ -390,7 +390,7 @@ class MainActivity : Activity() {
     }
 
     /** One of the three things the app does: a radio button drawn as a card. */
-    private fun modeCard(title: Int, description: Int, viewId: Int) = RadioButton(this).apply {
+    private fun modeCard(title: Int, description: Int, icon: Int, viewId: Int) = RadioButton(this).apply {
         id = viewId
         val head = getString(title)
         text = SpannableString("$head\n${getString(description)}").apply {
@@ -401,6 +401,13 @@ class MainActivity : Activity() {
         textSize = 13f
         setTextColor(p.text)
         buttonDrawable = null
+        gravity = Gravity.CENTER_VERTICAL
+        val picture = getDrawable(icon)!!.mutate().apply { setBounds(0, 0, dp(28), dp(28)) }
+        setCompoundDrawablesRelative(picture, null, null, null)
+        compoundDrawablePadding = dp(16)
+        compoundDrawableTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(p.accent, p.muted)
+        )
         val chosen = rounded(p.banner, 14).apply { setStroke(dp(2), p.accent) }
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_checked), chosen)
@@ -498,9 +505,9 @@ class MainActivity : Activity() {
         }
 
         actionGroup = RadioGroup(this)
-        actionGroup.addView(modeCard(R.string.flash_iso, R.string.flash_desc, idFlash), spaced(12))
-        actionGroup.addView(modeCard(R.string.format_only, R.string.format_desc, idFormat), spaced(8))
-        actionGroup.addView(modeCard(R.string.mode_multi, R.string.ventoy_desc, idVentoy), spaced(8))
+        actionGroup.addView(modeCard(R.string.flash_iso, R.string.flash_desc, R.drawable.ic_disc, idFlash), spaced(12))
+        actionGroup.addView(modeCard(R.string.mode_multi, R.string.ventoy_desc, R.drawable.ic_layers, idVentoy), spaced(8))
+        actionGroup.addView(modeCard(R.string.format_only, R.string.format_desc, R.drawable.ic_build, idFormat), spaced(8))
         root.addView(actionGroup)
 
         flashCard = card(root, R.string.iso_image)

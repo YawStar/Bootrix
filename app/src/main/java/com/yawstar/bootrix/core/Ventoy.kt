@@ -70,7 +70,7 @@ object Ventoy {
                 o.write(buf, 0, n)
                 done += n
                 if (done > 100_000_000) throw IOException("the file is far too large")
-                progress.update(stage, done, maxOf(total, done))
+                progress.update(stage, done, if (total > 0) maxOf(total, done) else 0) // 0: size unknown
             }
         }
     }
