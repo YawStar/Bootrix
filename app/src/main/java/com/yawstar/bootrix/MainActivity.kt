@@ -154,6 +154,8 @@ class MainActivity : Activity() {
     private val idFormat = View.generateViewId()
     private val idVentoy = View.generateViewId()
     private lateinit var ventoyCard: LinearLayout
+    private lateinit var detailsButton: Button
+    private lateinit var ejectButton: Button
     private val ventoyDrives = HashMap<String, VentoyContent>()
     private lateinit var ventoyContent: LinearLayout
     private lateinit var ventoyList: TextView
@@ -499,10 +501,12 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         usbCard.addView(driveBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(4); bottomMargin = dp(4) })
+        detailsButton = iconButton(R.string.details, R.drawable.ic_info, p.button) { showDetails() }
+        ejectButton = iconButton(R.string.eject, R.drawable.ic_eject, p.primary) { eject() }
         val row = buttonRow(
-            iconButton(R.string.details, R.drawable.ic_info, p.button) { showDetails() },
+            detailsButton,
             iconButton(R.string.refresh, R.drawable.ic_refresh, p.button) { asked.clear(); refreshDevices() },
-            iconButton(R.string.eject, R.drawable.ic_eject, p.primary) { eject() }
+            ejectButton
         )
         usbCard.addView(row, spaced(6))
         deviceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -958,6 +962,10 @@ class MainActivity : Activity() {
         enable(actionGroup, !running && ready)
         enable(flashCard, !running && ready)
         enable(formatCard, !running && ready)
+        // With no drive there is nothing to describe or eject; only Refresh is of use.
+        val device = selectedDevice()
+        enable(detailsButton, !running && device != null)
+        enable(ejectButton, !running && device != null && device.deviceName !in ejected)
         updateVentoyContent()
         enable(ventoyCard, !running && ready)
         enable(optionsCard, !running && ready && (!flash || haveIso))

@@ -45,6 +45,7 @@ private const val ABOUT = 4
 private const val GUIDE = 5
 private const val LICENSE = 6
 private const val VENTOY = 7
+private const val PRIVACY = 8
 private const val PICK_VENTOY = 3
 private const val NO_BAR = -1f
 private const val SAVE_BACKUP = 4
@@ -85,7 +86,7 @@ class SettingsActivity : Activity() {
     override fun onBackPressed() {
         when (page) {
             HOME -> finish()
-            GUIDE, LICENSE -> open(ABOUT)
+            GUIDE, LICENSE, PRIVACY -> open(ABOUT)
             else -> open(HOME)
         }
     }
@@ -160,6 +161,7 @@ class SettingsActivity : Activity() {
             VENTOY -> R.string.ventoy
             GUIDE -> R.string.guide
             LICENSE -> R.string.license
+            PRIVACY -> R.string.privacy
             else -> R.string.settings
         })
 
@@ -171,7 +173,7 @@ class SettingsActivity : Activity() {
                 entry(body, R.string.language, languageNames()[Settings.language(this)], R.drawable.ic_language) { open(LANGUAGE) }
                 section(body, R.string.ventoy)
                 entry(body, R.string.ventoy_settings, "v${VentoyStore.selected(this).version}",
-                    R.drawable.ic_usb_stick) { open(VENTOY) }
+                    R.drawable.ic_layers) { open(VENTOY) }
                 section(body, R.string.backup_section)
                 entry(body, R.string.backup, getString(R.string.backup_hint), R.drawable.ic_backup) { backupPick() }
                 entry(body, R.string.restore, getString(R.string.restore_hint), R.drawable.ic_restore) { restorePick() }
@@ -188,6 +190,7 @@ class SettingsActivity : Activity() {
             ABOUT -> about(body)
             VENTOY -> ventoy(body)
             GUIDE -> paragraph(body, getString(R.string.guide_text))
+            PRIVACY -> paragraph(body, getString(R.string.privacy_text))
             LICENSE -> paragraph(body, resources.openRawResource(R.raw.license).bufferedReader().use { it.readText() })
         }
 
@@ -241,6 +244,7 @@ class SettingsActivity : Activity() {
         entry(body, R.string.donate, Links.DONATE, R.drawable.ic_heart) { browse(Links.DONATE) }
         entry(body, R.string.telegram, Links.TELEGRAM, R.drawable.ic_send) { browse(Links.TELEGRAM) }
         entry(body, R.string.license, "MIT License", R.drawable.ic_license) { open(LICENSE) }
+        entry(body, R.string.privacy, getString(R.string.privacy_hint), R.drawable.ic_shield) { open(PRIVACY) }
         section(body, R.string.help)
         entry(body, R.string.guide, getString(R.string.guide_hint), R.drawable.ic_guide) { open(GUIDE) }
     }
@@ -280,6 +284,7 @@ class SettingsActivity : Activity() {
             val latest = runCatching {
                 val connection = URL("https://api.github.com/repos/${Links.REPO}/releases/latest")
                     .openConnection() as HttpURLConnection
+                connection.setRequestProperty("User-Agent", "Bootrix")
                 connection.connectTimeout = 10_000
                 connection.readTimeout = 10_000
                 try {
@@ -319,7 +324,7 @@ class SettingsActivity : Activity() {
             R.drawable.ic_info) {}
         entry(body, R.string.vtoy_file,
             file?.let { "${it.name}  (${formatSize(it.length())})" } ?: getString(R.string.vtoy_none),
-            R.drawable.ic_usb_stick) { ventoyDownload() }
+            R.drawable.ic_download) { ventoyDownload() }
         entry(body, R.string.vtoy_pick, Ventoy.fileName(release.version), R.drawable.ic_code) { ventoyPick() }
         entry(body, R.string.vtoy_update, getString(R.string.check_updates_hint), R.drawable.ic_update) { ventoyCheck() }
         if (!tested) entry(body, R.string.vtoy_reset, Ventoy.VERSION, R.drawable.ic_back) {
