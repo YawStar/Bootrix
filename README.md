@@ -1,4 +1,4 @@
-# YawStar Bootrix 0.0.28
+# YawStar Bootrix 0.0.29
 **Create. Flash. Boot.** — YawStar / YawHackka — `com.yawstar.bootrix`
 
 Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကို bootable လုပ်ပေးသော app။
@@ -69,6 +69,7 @@ Root မလိုဘဲ Android ဖုန်း + OTG ဖြင့် USB ကိ
 - 0.0.26: Ventoy drive ထဲ ISO ထည့်ခြင်း (data မဖျက်၊ ဖိုင်အလိုက် progress၊ ပြီးရင် ready sheet)၊ Settings icon များ၊ back arrow ripple ပြင်
 - 0.0.27: Details ကို သီးသန့် window နဲ့ပြ၊ Details/Refresh/Eject button icon များ
 - 0.0.28: မြန်မာစာဖြင့် button စာ ပြတ်တာ ပြင်၊ Add ISO button icon
+- 0.0.29: Settings → Backup / Restore၊ Single Boot / Multi Boot / Drive Tools အမည်ပြောင်း
 - နောက်ပိုင်း: data မပျက်သော Ventoy update၊ app ထဲမှ ISO ထည့်ခြင်း
 
 Rufus, Etcher, Ventoy တို့၏ အလုပ်လုပ်ပုံကို အခြေခံထားပြီး ၎င်းတို့၏ code ကို မကူးထားပါ။

@@ -66,6 +66,10 @@ if [ -n "$VENTOY_TGZ" ]; then
   want=$'import 1.1.19 [ventoy-1.1.19-linux.tar.gz]\nrefused 1\ntrue\n1.1.19'
   [ "$(run ventoyfile "$VENTOY_TGZ" vi sum.txt rel.json)" = "$want" ] || { echo "FAIL Ventoy file import"; exit 1; }
   echo "ok Ventoy file import and release parsing"
+  mkdir bk src; cp "$VENTOY_TGZ" src/ventoy-1.1.19-linux.tar.gz
+  want=$'3 true\n1.1.19\ntrue\ntrue\nnull\nrefused'
+  [ "$(run backup src/ventoy-1.1.19-linux.tar.gz bk)" = "$want" ] || { echo "FAIL backup"; run backup src/ventoy-1.1.19-linux.tar.gz bk; exit 1; }
+  echo "ok backup and restore"
 else
   echo "skipped: set VENTOY_TGZ to the official ventoy linux archive"
 fi

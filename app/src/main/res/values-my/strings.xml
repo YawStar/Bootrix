@@ -2,8 +2,8 @@
     <string name="usb_drive">1. USB Drive</string>
     <string name="refresh">ပြန်ရှာမည်</string>
     <string name="no_usb">USB မတွေ့ပါ (OTG ဖြင့် ချိတ်ပါ)</string>
-    <string name="flash_iso">ISO ရေးမည်</string>
-    <string name="format_only">Format သာ</string>
+    <string name="flash_iso">Single Boot</string>
+    <string name="format_only">Drive Tools</string>
     <string name="iso_image">2. ISO ဖိုင်</string>
     <string name="no_iso">ISO မရွေးရသေးပါ</string>
     <string name="select_iso">ISO ရွေးမည်</string>
@@ -42,7 +42,7 @@
     <string name="err_protected_title">USB ရေးခွင့်ပိတ်ထားသည်</string>
     <string name="err_protected">Lock switch ကို ဖွင့်ပါ။ အလိုလို lock ကျသွားသော USB ကို အသစ်လဲရပါမည်။</string>
     <string name="err_media_title">ရေးမရပါ</string>
-    <string name="err_media">USB မှာ bad sector ရှိနိုင်ပါသည်။ Format only → Check disk ဖြင့် စစ်ပါ။ ပျက်နေရာ တွေ့လျှင် USB လဲပါ။</string>
+    <string name="err_media">USB မှာ bad sector ရှိနိုင်ပါသည်။ Drive Tools → Check disk ဖြင့် စစ်ပါ။ ပျက်နေရာ တွေ့လျှင် USB လဲပါ။</string>
     <string name="err_bad_title">USB စစ်ဆေးမှု မအောင်မြင်ပါ</string>
     <string name="err_bad">USB မှ data မှားပြန်ထွက်သည်။ ပျက်နေခြင်း သို့မဟုတ် ပမာဏအတု ဖြစ်နိုင်သည်။ အခြား USB သုံးပါ။</string>
     <string name="err_verify_title">ပြန်စစ်ရာတွင် မကိုက်ညီပါ</string>
@@ -55,7 +55,7 @@
     <string name="ejecting">Eject လုပ်နေသည်…</string>
     <string name="reading_drive">USB ကို ဖတ်နေသည်…</string>
     <string name="need_permission">အချက်အလက် အပြည့်ကြည့်ရန် USB ခွင့်ပြုပါ။</string>
-    <string name="disk_tools">2. Disk tools</string>
+    <string name="disk_tools">2. Drive Tools</string>
     <string name="tool_format">Format / partition ခွဲမည်</string>
     <string name="tool_clean">Clean (partition များ ဖျက်မည်)</string>
     <string name="tool_scan">Check disk (ဖတ်၍ စစ်မည်)</string>
@@ -136,7 +136,7 @@
     <string name="license">License</string>
     <string name="guide">လမ်းညွှန်</string>
     <string name="guide_hint">အသုံးပြုနည်းနှင့် ဖြစ်တတ်သော ပြဿနာများ</string>
-    <string name="guide_text">1. OTG adapter ဖြင့် USB ကို ဖုန်းမှာ တပ်ပြီး ခွင့်ပြုပါ။\n2. Flash ISO ကို ရွေးပြီး .iso ဖိုင် ရွေးပါ။\n3. Options စစ်ပြီး START နှိပ်၍ အတည်ပြုပါ။ USB ထဲက data အားလုံး ပျက်ပါမည်။\n4. ပြီးသည်အထိ ဖုန်းနှင့် USB ကို မလှုပ်ပါနှင့်။ ပြီးလျှင် Eject နှိပ်ပါ။\n5. PC တွင် boot menu ဖွင့်ပြီး USB ကို ရွေးပါ။\n\nဖြစ်တတ်သော ပြဿနာများ\n• USB မပေါ်လျှင်: ပြန်တပ်ပါ၊ OTG adapter ပြောင်းပါ၊ ဖုန်း settings တွင် OTG ဖွင့်ပါ။\n• ရေးနေစဉ် ရပ်သွား / Not responding: adapter ပြောင်းပြီး မလှုပ်အောင်ထားပါ။ Format only အောက်မှ Check disk စစ်ပါ။\n• မျက်နှာပြင်ပိတ်လျှင် ရပ်သွား: Settings → Ignore battery optimization။ ဖုန်းအချို့တွင် Auto-start ပါ ခွင့်ပြုရပါမည်။\n• PC က USB မှ မတက်: BIOS အဟောင်းအတွက် MBR၊ UEFI အတွက် GPT သုံးပါ။ လိုအပ်လျှင် Secure Boot ပိတ်ပါ။\n• Windows ကူးချိန်တွင် ဖိုင်အမည်များ ပြပါသည်။ Linux ISO အများစုကို raw image အဖြစ် ကူးသဖြင့် ဖိုင်အမည် မပေါ်ပါ။</string>
+    <string name="guide_text">1. OTG adapter ဖြင့် USB ကို ဖုန်းမှာ တပ်ပြီး ခွင့်ပြုပါ။\n2. Single Boot ကို ရွေးပြီး .iso ဖိုင် ရွေးပါ။\n3. Options စစ်ပြီး START နှိပ်၍ အတည်ပြုပါ။ USB ထဲက data အားလုံး ပျက်ပါမည်။\n4. ပြီးသည်အထိ ဖုန်းနှင့် USB ကို မလှုပ်ပါနှင့်။ ပြီးလျှင် Eject နှိပ်ပါ။\n5. PC တွင် boot menu ဖွင့်ပြီး USB ကို ရွေးပါ။\n\nဖြစ်တတ်သော ပြဿနာများ\n• USB မပေါ်လျှင်: ပြန်တပ်ပါ၊ OTG adapter ပြောင်းပါ၊ ဖုန်း settings တွင် OTG ဖွင့်ပါ။\n• ရေးနေစဉ် ရပ်သွား / Not responding: adapter ပြောင်းပြီး မလှုပ်အောင်ထားပါ။ Drive Tools အောက်မှ Check disk စစ်ပါ။\n• မျက်နှာပြင်ပိတ်လျှင် ရပ်သွား: Settings → Ignore battery optimization။ ဖုန်းအချို့တွင် Auto-start ပါ ခွင့်ပြုရပါမည်။\n• PC က USB မှ မတက်: BIOS အဟောင်းအတွက် MBR၊ UEFI အတွက် GPT သုံးပါ။ လိုအပ်လျှင် Secure Boot ပိတ်ပါ။\n• Windows ကူးချိန်တွင် ဖိုင်အမည်များ ပြပါသည်။ Linux ISO အများစုကို raw image အဖြစ် ကူးသဖြင့် ဖိုင်အမည် မပေါ်ပါ။</string>
     <string name="checking_updates">စစ်နေသည်…</string>
     <string name="up_to_date">နောက်ဆုံး version ဖြစ်ပါသည်</string>
     <string name="update_found">Version %1$s ရနိုင်ပါပြီ။</string>
@@ -160,7 +160,7 @@
     <string name="details">အသေးစိတ်</string>
     <string name="flash_desc">ISO သို့ image တစ်ခုကို drive ထဲ ရေးမည်</string>
     <string name="format_desc">Format ချ၊ ရှင်းလင်း၊ စစ်ဆေးမည်</string>
-    <string name="ventoy_desc">Drive တစ်ခုတွင် ISO များစွာ၊ boot တွင် ရွေးမည်</string>
+    <string name="ventoy_desc">Ventoy ဖြင့် drive တစ်ခုတွင် ISO များစွာ၊ boot တွင် ရွေးမည်</string>
     <string name="ventoy_short">Ventoy %1$s ထည့်ပြီး ISO ဖိုင်များ ကူးထည့်ရုံပါပဲ။</string>
     <string name="more_info">အသေးစိတ် ကြည့်ရန်</string>
     <string name="less_info">ပိတ်ရန်</string>
@@ -211,4 +211,16 @@
     <string name="got_it">ရပါပြီ</string>
     <string name="copy_info">Copy</string>
     <string name="info_copied">Drive အသေးစိတ် ကူးယူပြီးပါပြီ</string>
+    <string name="mode_multi">Multi Boot</string>
+    <string name="backup_section">Backup နှင့် Restore</string>
+    <string name="backup">Backup လုပ်မည်</string>
+    <string name="restore">Restore ပြန်လုပ်မည်</string>
+    <string name="backup_hint">Setting များနှင့် download ထားသော Ventoy ကို ဖိုင်အဖြစ် သိမ်းမည်</string>
+    <string name="restore_hint">Backup ဖိုင်မှ ပြန်ယူမည်</string>
+    <string name="backup_done">Ventoy ဖိုင်ပါ Backup သိမ်းပြီးပါပြီ။ App ကို uninstall လုပ်လည်း ကျန်ပါမယ်။</string>
+    <string name="backup_done_settings">Backup သိမ်းပြီးပါပြီ။ Ventoy ကို download မလုပ်ရသေးလို့ setting များသာ ပါပါတယ်။</string>
+    <string name="restore_message">Setting များနဲ့ backup ထဲမှာ Ventoy ဖိုင်ပါရင် လက်ရှိဟာတွေကို အစားထိုးပါမယ်။</string>
+    <string name="restore_untested">ဒီ backup ထဲက Ventoy %1$s ကို app ထဲက checksum နဲ့ မစစ်နိုင်ပါ။ ကိုယ်တိုင်လုပ်ထားသော backup ဖြစ်မှ restore လုပ်ပါ။</string>
+    <string name="restore_done">Ventoy ဖိုင်ပါ ပြန်ရပါပြီ။</string>
+    <string name="restore_done_settings">Setting များ ပြန်ရပါပြီ။ Ventoy ဖိုင် မပါပါ။</string>
 </resources>

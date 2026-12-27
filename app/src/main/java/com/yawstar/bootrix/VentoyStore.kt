@@ -42,6 +42,11 @@ object VentoyStore {
         Ventoy.import(input, dir(c), listOf(selected(c), Ventoy.TESTED).distinctBy { it.sha256 }, progress)
     }
 
+    /** Takes the archive out of a backup; it must match [release]'s checksum. */
+    fun restore(c: Context, input: InputStream, release: Ventoy.Release, progress: Progress) = synchronized(lock) {
+        Ventoy.import(input, dir(c), listOf(release), progress)
+    }
+
     fun newer(a: String, b: String): Boolean {
         val x = a.split('.').map { it.toIntOrNull() ?: 0 }
         val y = b.split('.').map { it.toIntOrNull() ?: 0 }

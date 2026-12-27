@@ -81,6 +81,27 @@ fun main(a: Array<String>) {
     }
 
     when (a[0]) {
+        "backup" -> {
+            // backup <archive> <dir>
+            val archive = java.io.File(a[1])
+            val zip = java.io.File(a[2], "b.zip")
+            zip.outputStream().use {
+                Backup.write(it, mapOf("theme" to "3", "vtoyVersion" to Ventoy.VERSION, "vtoySha" to "0".repeat(64)), archive)
+            }
+            val values = zip.inputStream().use { Backup.manifest(it) }
+            val release = Backup.release(values)!!
+            // The checksum for the built-in version never comes from the file.
+            println("${values["theme"]} ${release.sha256 == Ventoy.SHA256}")
+            zip.inputStream().use { input ->
+                println(Backup.entry(input, Ventoy.fileName(release.version)) {
+                    println(Ventoy.import(it, java.io.File(a[2]), listOf(release), Quiet).version)
+                })
+            }
+            println(java.io.File(a[2], Ventoy.fileName(release.version)).readBytes().contentEquals(archive.readBytes()))
+            println(Backup.release(mapOf("vtoyVersion" to "../../x", "vtoySha" to "0".repeat(64))))
+            try { "junk".byteInputStream().use { Backup.manifest(it) }; println("accepted") }
+            catch (e: BootrixException) { println("refused") }
+        }
         "exadd" -> {
             // exadd <exFAT image> <cancel after bytes, or 0> <file>...
             val dev = AsyncBlockDevice(FileDev(a[1]))

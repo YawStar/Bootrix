@@ -3,8 +3,8 @@
     <string name="usb_drive">1. USB Drive</string>
     <string name="refresh">Refresh</string>
     <string name="no_usb">No USB drive (connect with OTG)</string>
-    <string name="flash_iso">Flash ISO</string>
-    <string name="format_only">Format only</string>
+    <string name="flash_iso">Single Boot</string>
+    <string name="format_only">Drive Tools</string>
     <string name="iso_image">2. ISO image</string>
     <string name="no_iso">No ISO selected</string>
     <string name="select_iso">Select ISO</string>
@@ -43,7 +43,7 @@
     <string name="err_protected_title">Drive is write protected</string>
     <string name="err_protected">Turn off the lock switch. A drive that has locked itself must be replaced.</string>
     <string name="err_media_title">Write failed</string>
-    <string name="err_media">The drive probably has bad sectors. Run Format only → Check disk, and replace the drive if it reports bad areas.</string>
+    <string name="err_media">The drive probably has bad sectors. Run Drive Tools → Check disk, and replace the drive if it reports bad areas.</string>
     <string name="err_bad_title">Drive check failed</string>
     <string name="err_bad">The drive returns wrong data. It may be damaged or have a fake capacity. Use another drive.</string>
     <string name="err_verify_title">Verification failed</string>
@@ -56,7 +56,7 @@
     <string name="ejecting">Ejecting…</string>
     <string name="reading_drive">Reading drive…</string>
     <string name="need_permission">Allow USB access to see full details.</string>
-    <string name="disk_tools">2. Disk tools</string>
+    <string name="disk_tools">2. Drive Tools</string>
     <string name="tool_format">Format / partition</string>
     <string name="tool_clean">Clean (remove partitions)</string>
     <string name="tool_scan">Check disk (read scan)</string>
@@ -137,7 +137,7 @@
     <string name="license">License</string>
     <string name="guide">Guide</string>
     <string name="guide_hint">How to use the app and common problems</string>
-    <string name="guide_text">1. Plug the USB drive into the phone with an OTG adapter and allow access.\n2. Choose Flash ISO and select an .iso file.\n3. Check the options, press START and confirm. Everything on the drive is erased.\n4. Keep the phone and drive still until it finishes, then press Eject.\n5. On the PC, open the boot menu and choose the USB drive.\n\nCommon problems\n• Drive not listed: replug it, try another OTG adapter, or turn OTG on in the phone settings.\n• Writing stops or “not responding”: try another adapter or USB port side, keep it still. Run Check disk under Format only.\n• Stops when the screen is off: Settings → Ignore battery optimization. Some phones also need Auto-start allowed.\n• PC does not boot from USB: try MBR for old BIOS, GPT for UEFI only; turn Secure Boot off if the system needs it.\n• Windows files are listed while copying. Most Linux ISOs are copied as a raw image, so no file names appear.</string>
+    <string name="guide_text">1. Plug the USB drive into the phone with an OTG adapter and allow access.\n2. Choose Single Boot and select an .iso file.\n3. Check the options, press START and confirm. Everything on the drive is erased.\n4. Keep the phone and drive still until it finishes, then press Eject.\n5. On the PC, open the boot menu and choose the USB drive.\n\nCommon problems\n• Drive not listed: replug it, try another OTG adapter, or turn OTG on in the phone settings.\n• Writing stops or “not responding”: try another adapter or USB port side, keep it still. Run Check disk under Drive Tools.\n• Stops when the screen is off: Settings → Ignore battery optimization. Some phones also need Auto-start allowed.\n• PC does not boot from USB: try MBR for old BIOS, GPT for UEFI only; turn Secure Boot off if the system needs it.\n• Windows files are listed while copying. Most Linux ISOs are copied as a raw image, so no file names appear.</string>
     <string name="checking_updates">Checking for updates…</string>
     <string name="up_to_date">You have the latest version</string>
     <string name="update_found">Version %1$s is available.</string>
@@ -161,7 +161,7 @@
     <string name="details">Details</string>
     <string name="flash_desc">Write one ISO or image to the drive</string>
     <string name="format_desc">Format, clean or check the drive</string>
-    <string name="ventoy_desc">Many ISOs on one drive, chosen at boot</string>
+    <string name="ventoy_desc">Many ISOs on one drive with Ventoy, chosen at boot</string>
     <string name="ventoy_short">Install Ventoy %1$s, then just copy ISO files to the drive.</string>
     <string name="more_info">More information</string>
     <string name="less_info">Less</string>
@@ -213,4 +213,16 @@
     <string name="got_it">Got it</string>
     <string name="copy_info">Copy</string>
     <string name="info_copied">Drive details copied</string>
+    <string name="mode_multi">Multi Boot</string>
+    <string name="backup_section">Backup and restore</string>
+    <string name="backup">Back up</string>
+    <string name="restore">Restore</string>
+    <string name="backup_hint">Save the settings and the downloaded Ventoy to a file</string>
+    <string name="restore_hint">Bring them back from a backup file</string>
+    <string name="backup_done">Backup saved, with the Ventoy file. It stays when the app is uninstalled.</string>
+    <string name="backup_done_settings">Backup saved. It holds the settings only, because Ventoy has not been downloaded.</string>
+    <string name="restore_message">The settings, and the Ventoy file if the backup has one, will replace the current ones.</string>
+    <string name="restore_untested">Ventoy %1$s in this backup cannot be checked against the app’s built-in checksum. Restore it only if you made this backup yourself.</string>
+    <string name="restore_done">Restored, including the Ventoy file.</string>
+    <string name="restore_done_settings">Settings restored. There was no Ventoy file to restore.</string>
 </resources>

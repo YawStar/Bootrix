@@ -500,7 +500,7 @@ class MainActivity : Activity() {
         actionGroup = RadioGroup(this)
         actionGroup.addView(modeCard(R.string.flash_iso, R.string.flash_desc, idFlash), spaced(12))
         actionGroup.addView(modeCard(R.string.format_only, R.string.format_desc, idFormat), spaced(8))
-        actionGroup.addView(modeCard(R.string.ventoy, R.string.ventoy_desc, idVentoy), spaced(8))
+        actionGroup.addView(modeCard(R.string.mode_multi, R.string.ventoy_desc, idVentoy), spaced(8))
         root.addView(actionGroup)
 
         flashCard = card(root, R.string.iso_image)

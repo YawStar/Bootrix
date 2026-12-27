@@ -2,6 +2,11 @@ package com.yawstar.bootrix
 
 import android.app.Activity
 import com.yawstar.bootrix.core.Progress
+import com.yawstar.bootrix.core.Backup
+import android.provider.DocumentsContract
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.yawstar.bootrix.core.Ventoy
 import com.yawstar.bootrix.core.formatSize
 import java.io.IOException
@@ -41,6 +46,8 @@ private const val GUIDE = 5
 private const val LICENSE = 6
 private const val VENTOY = 7
 private const val PICK_VENTOY = 3
+private const val SAVE_BACKUP = 4
+private const val OPEN_BACKUP = 5
 
 // Outlives the screen, so that leaving and returning shows the running download.
 @Volatile private var busy = false
@@ -161,6 +168,9 @@ class SettingsActivity : Activity() {
                 section(body, R.string.ventoy)
                 entry(body, R.string.ventoy_settings, "v${VentoyStore.selected(this).version}",
                     R.drawable.ic_usb_stick) { open(VENTOY) }
+                section(body, R.string.backup_section)
+                entry(body, R.string.backup, getString(R.string.backup_hint), R.drawable.ic_backup) { backupPick() }
+                entry(body, R.string.restore, getString(R.string.restore_hint), R.drawable.ic_restore) { restorePick() }
                 section(body, R.string.advanced)
                 val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
                 entry(body, R.string.battery, getString(if (exempt) R.string.battery_off else R.string.battery_on),
@@ -361,13 +371,115 @@ class SettingsActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data ?: return
-        if (requestCode != PICK_VENTOY || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
+        if (requestCode == SAVE_BACKUP) return backUp(uri)
+        if (requestCode == OPEN_BACKUP) return readBackup(uri)
+        if (requestCode != PICK_VENTOY) return
         task {
             val input = contentResolver.openInputStream(uri) ?: throw IOException("Cannot open the file")
             input.use { VentoyStore.import(applicationContext, it, progress) }
             status(getString(R.string.vtoy_ready))
         }
     }
+
+    // ---- backup and restore ----
+
+    private fun backupPick() {
+        if (busy) return toast(getString(R.string.working))
+        val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+        startActivityForResult(
+            Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "Bootrix-backup-$day.zip"),
+            SAVE_BACKUP
+        )
+    }
+
+    private fun restorePick() {
+        if (busy) return toast(getString(R.string.working))
+        startActivityForResult(
+            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), OPEN_BACKUP
+        )
+    }
+
+    /** Runs [work] away from the screen and tells how it went. */
+    private fun backupTask(work: () -> String, after: () -> Unit = {}) {
+        if (busy) return toast(getString(R.string.working))
+        busy = true
+        toast(getString(R.string.working))
+        Thread {
+            val result = runCatching(work)
+            busy = false
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                AlertDialog.Builder(this)
+                    .setMessage(result.getOrElse { getString(R.string.failed, it.message ?: it.javaClass.simpleName) })
+                    .setPositiveButton(R.string.close, null)
+                    .setOnDismissListener { if (result.isSuccess) after() }
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun backUp(uri: Uri) = backupTask({
+        val app = applicationContext
+        val release = VentoyStore.selected(app)
+        // Only the archive of the chosen version is of use on restore.
+        val archive = VentoyStore.stored(app)?.takeIf { it.name == Ventoy.fileName(release.version) }
+        val values = mapOf(
+            "app" to version(), "mode" to Settings.mode(app).toString(), "theme" to Settings.theme(app).toString(),
+            "language" to Settings.language(app).toString(),
+            "vtoyVersion" to release.version, "vtoySha" to release.sha256
+        )
+        try {
+            val out = contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot write the file")
+            out.use { Backup.write(it, values, archive) }
+        } catch (e: Exception) {
+            // Half a backup is worse than none.
+            runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
+            throw e
+        }
+        getString(if (archive != null) R.string.backup_done else R.string.backup_done_settings)
+    })
+
+    private fun open(uri: Uri) = contentResolver.openInputStream(uri) ?: throw IOException("Cannot open the file")
+
+    private fun readBackup(uri: Uri) {
+        val values = try {
+            open(uri).use { Backup.manifest(it) }
+        } catch (e: Exception) {
+            return toast(e.message ?: getString(R.string.failed, e.javaClass.simpleName))
+        }
+        val release = Backup.release(values)
+        // A version newer than the app's own has no built-in checksum to compare with.
+        val unknown = release != null && newer(release.version, Ventoy.VERSION)
+        var message = getString(R.string.restore_message)
+        if (unknown) message += "\n\n" + getString(R.string.restore_untested, release!!.version)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.restore)
+            .setMessage(message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.restore) { _, _ -> restore(uri, values, release) }
+            .show()
+    }
+
+    private fun restore(uri: Uri, values: Map<String, String>, release: Ventoy.Release?) = backupTask({
+        val app = applicationContext
+        // The file first: if it fails, the settings stay as they were.
+        var withFile = false
+        if (release != null && !newer(Ventoy.VERSION, release.version)) {
+            withFile = open(uri).use { input ->
+                Backup.entry(input, Ventoy.fileName(release.version)) {
+                    VentoyStore.restore(app, it, release, progress)
+                }
+            }
+            VentoyStore.select(app, release.takeIf { it.version != Ventoy.VERSION })
+        }
+        listOf("mode", "theme", "language").forEach { key ->
+            values[key]?.toIntOrNull()?.let { Settings.set(app, key, it) }
+        }
+        ventoyMessage = "" // the Ventoy page should not show this restore's progress later
+        getString(if (withFile) R.string.restore_done else R.string.restore_done_settings)
+    }) { recreate() }
 
     private fun ventoyCheck() = task {
         val latest = runCatching { Ventoy.latest() }.getOrElse { throw IOException(getString(R.string.update_failed)) }
