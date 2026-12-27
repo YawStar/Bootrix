@@ -42,6 +42,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.text.TextUtils
+import android.util.TypedValue
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -479,12 +480,17 @@ class MainActivity : Activity() {
         }
         usbCard.addView(driveBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         val row = LinearLayout(this)
-        row.addView(iconButton(R.string.details, R.drawable.ic_info, p.button) { showDetails() },
-            LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(iconButton(R.string.refresh, R.drawable.ic_refresh, p.button) { asked.clear(); refreshDevices() },
-            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
-        row.addView(iconButton(R.string.eject, R.drawable.ic_eject, p.primary) { eject() },
-            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        // Three equal buttons on one line each: longer words shrink instead of wrapping out of sight.
+        listOf(
+            iconButton(R.string.details, R.drawable.ic_info, p.button) { showDetails() },
+            iconButton(R.string.refresh, R.drawable.ic_refresh, p.button) { asked.clear(); refreshDevices() },
+            iconButton(R.string.eject, R.drawable.ic_eject, p.primary) { eject() }
+        ).forEachIndexed { i, b ->
+            b.maxLines = 1
+            b.setPadding(dp(4), 0, dp(4), 0)
+            b.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_SP)
+            row.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f).apply { if (i > 0) leftMargin = dp(8) })
+        }
         usbCard.addView(row, spaced(6))
         deviceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = showDriveInfo()
@@ -535,7 +541,7 @@ class MainActivity : Activity() {
         ventoyContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         ventoyList = text("", 13f, p.text)
         ventoyContent.addView(ventoyList, spaced(8))
-        addButton = button(R.string.add_isos, p.primary) { pickFiles() }
+        addButton = iconButton(R.string.add_isos, R.drawable.ic_add_circle, p.primary) { pickFiles() }
         ventoyContent.addView(addButton, spaced(8))
         ventoyContent.addView(text(getString(R.string.ventoy_again), 12f, p.muted), spaced(6))
         ventoyCard.addView(ventoyContent)
