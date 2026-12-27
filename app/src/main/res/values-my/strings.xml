@@ -156,7 +156,7 @@
     <string name="erase_title_ventoy">Drive ကို ဖျက်ပြီး Ventoy ထည့်မလား?</string>
     <string name="erase_action_ventoy">ဖျက်ပြီး ထည့်မည်</string>
     <string name="ventoy_done_title">Ventoy ထည့်ပြီးပါပြီ</string>
-    <string name="ventoy_done">1. Eject လုပ်ပြီး drive ကို ဖြုတ်၍ ပြန်တပ်ပါ။\n2. \"Ventoy\" အမည်ရှိ drive ထဲသို့ ISO ဖိုင်များ ကူးထည့်ပါ (file manager သို့မဟုတ် PC ဖြင့်)။ Format မချပါနှင့်။\n3. PC ကို USB မှ boot တင်ပြီး ISO ရွေးပါ။\n\nSecure Boot ဖွင့်ထားလျှင် ပထမအကြိမ်တွင် Ventoy ၏ key ကို enroll လုပ်ခိုင်းနိုင်ပါသည်။</string>
+    <string name="ventoy_done">ISO ဖိုင်တွေကို အခု ထည့်လို့ရပါတယ်၊ နောက်မှ file manager ဒါမှမဟုတ် PC နဲ့ ထည့်လည်းရပါတယ်။ \"Ventoy\" အမည်ရှိ drive ကို format မလုပ်ပါနဲ့။\n\nSecure Boot ဖွင့်ထားရင် ပထမဆုံးအကြိမ် Ventoy key ကို enroll လုပ်ခိုင်းနိုင်ပါတယ်။</string>
     <string name="details">အသေးစိတ်</string>
     <string name="flash_desc">ISO သို့ image တစ်ခုကို drive ထဲ ရေးမည်</string>
     <string name="format_desc">Format ချ၊ ရှင်းလင်း၊ စစ်ဆေးမည်</string>
@@ -179,4 +179,27 @@
     <string name="vtoy_new">Ventoy %1$s ထွက်ပါပြီ။ Bootrix ကို %2$s ဖြင့် စမ်းထားသဖြင့် အသစ်သည် မှန်ကန်စွာ မထည့်နိုင်ခြင်း ဖြစ်နိုင်ပါသည်။\n\nပြုလုပ်ပြီးသား drive များ မပြောင်းပါ။</string>
     <string name="vtoy_use">သုံးမည်</string>
     <string name="vtoy_note">GitHub ပိတ်ထားပါက SourceForge မှ ထပ်ကြိုးစားပါသည်။ နှစ်ခုလုံး မရပါက VPN သုံးပါ၊ သို့မဟုတ် Linux archive (linux.tar.gz) ကို တစ်ဦးဦးထံမှ ယူ၍ အထက်တွင် ရွေးပါ။ SHA-256 ဖြင့် စစ်သဖြင့် ပြင်ထားသော ဖိုင်ကို လက်မခံပါ။</string>
+    <string name="add_isos">ISO ဖိုင် ထည့်ရန်</string>
+    <string name="ventoy_again">START ကို နှိပ်ရင် Ventoy ကို ထပ်ထည့်ပြီး drive ထဲက အားလုံး ပျက်ပါမယ်။</string>
+    <string name="on_drive">ဒီ drive ထဲမှာ  ·  %1$s လွတ်</string>
+    <string name="no_images">ISO ဖိုင် မရှိသေးပါ။</string>
+    <string name="work_copy">USB ထဲ ကူးနေသည်…</string>
+    <string name="copy_title">Ventoy drive ထဲ ကူးမလား</string>
+    <string name="copy_action">ကူးမည်</string>
+    <string name="copy_verify">ကူးပြီးရင် ပြန်စစ်မည်</string>
+    <string name="copy_space">ကူးမည့်ပမာဏ: %1$s  ·  လွတ်နေရာ: %2$s</string>
+    <string name="copy_no_space">နေရာ မလောက်ပါ။</string>
+    <string name="copy_already">drive ထဲမှာ ရှိပြီးသား</string>
+    <string name="copy_unusable">Ventoy က ဒီဖိုင်ကို boot မလုပ်နိုင်ပါ</string>
+    <string name="copy_waiting">စောင့်နေသည်…</string>
+    <string name="copy_done">ကူးပြီး</string>
+    <string name="copy_checking">စစ်နေသည်…</string>
+    <string name="copying_n">%2$d ခုအနက် %1$d ခုမြောက် ကူးနေသည်</string>
+    <string name="checking_n">%2$d ခုအနက် %1$d ခုမြောက် စစ်နေသည်</string>
+    <string name="cancel_copy">ကူးတာ ရပ်မလား။ ကူးပြီးသား ဖိုင်တွေ drive ထဲမှာ ကျန်ပါမယ်။ မပြီးသေးတဲ့ ဖိုင် မပါပါဘူး။</string>
+    <string name="next_choose_image">Ventoy menu ထဲက image တစ်ခုကို ရွေးပါ။</string>
+    <string name="secure_boot_note">Secure Boot ဖွင့်ထားရင် ပထမဆုံးအကြိမ် Ventoy key ကို enroll လုပ်ခိုင်းနိုင်ပါတယ်။</string>
+    <plurals name="images_copied">
+        <item quantity="other">image %1$d ခု USB drive ထဲ ကူးပြီးပါပြီ။</item>
+    </plurals>
 </resources>

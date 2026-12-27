@@ -17,7 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** Bottom sheet shown after a successful flash: what to do next on the PC. */
+/** Bottom sheet shown after a successful write or copy: what to do next on the PC. */
 object ReadySheet {
     // Common defaults; individual models can differ.
     private val bootKeys = listOf(
@@ -26,7 +26,11 @@ object ReadySheet {
         "MSI" to "F11", "Samsung" to "Esc or F10", "Toshiba" to "F12", "Intel Mac" to "hold Option (Alt)"
     )
 
-    fun show(activity: Activity, p: Palette, result: FlashResult, onEject: () -> Unit): Dialog {
+    /** [summary] says what was done, [choose] is the last step, [notes] are warnings under the summary. */
+    fun show(
+        activity: Activity, p: Palette, summary: String, choose: Int,
+        notes: List<String> = emptyList(), onEject: () -> Unit
+    ): Dialog {
         val density = activity.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
         val white = p.text
@@ -68,10 +72,10 @@ object ReadySheet {
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) }
         )
         body.addView(
-            text(activity.getString(R.string.ready_written, result.isoName.replace("\n", " — ")), 14f, silver),
+            text(summary, 14f, silver),
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
         )
-        if (result.verifySkipped) body.addView(text(activity.getString(R.string.ready_unverified), 13f, p.warn))
+        notes.forEach { body.addView(text(it, 13f, p.warn)) }
 
         fun step(number: Int, label: String, extra: Button? = null) {
             val row = LinearLayout(activity)
@@ -100,7 +104,7 @@ object ReadySheet {
         step(1, activity.getString(R.string.next_eject), pill(activity.getString(R.string.eject), p.button, onEject))
         step(2, activity.getString(R.string.next_plug))
         step(3, activity.getString(R.string.next_key), keys)
-        step(4, activity.getString(if (result.uefiOnly) R.string.next_choose_uefi else R.string.next_choose))
+        step(4, activity.getString(choose))
         body.addView(
             pill(activity.getString(R.string.done_button), primary) { dialog.dismiss() },
             LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(24) }

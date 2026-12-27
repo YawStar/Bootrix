@@ -23,6 +23,13 @@ import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
 import com.yawstar.bootrix.core.BootrixException
+import com.yawstar.bootrix.core.AsyncBlockDevice
+import com.yawstar.bootrix.core.BlockDevice
+import com.yawstar.bootrix.core.DriveDetails
+import com.yawstar.bootrix.core.ExFatEditor
+import com.yawstar.bootrix.core.Partition
+import com.yawstar.bootrix.core.checkCancel
+import com.yawstar.bootrix.core.formatSize
 import com.yawstar.bootrix.core.CancelledException
 import com.yawstar.bootrix.core.DiskTools
 import com.yawstar.bootrix.core.Flasher
@@ -114,6 +121,7 @@ class FlashService : Service(), Progress {
             } catch (e: Throwable) {
                 val detail = e.message ?: e.javaClass.simpleName
                 result = getString(R.string.failed, detail)
+                FlashState.copied = null
                 FlashState.failure = ((e as? BootrixException)?.kind ?: ErrorKind.OTHER) to detail
             } finally {
                 FlashState.running = false
@@ -177,12 +185,68 @@ class FlashService : Service(), Progress {
                     Task.SCAN -> DiskTools.scan(dev, this)
                     Task.CAPACITY -> DiskTools.capacityTest(dev, this)
                     Task.VENTOY -> Ventoy.install(dev, job.options.scheme, ventoy!!, this)
+                    Task.ADD_ISO -> addFiles(dev, job)
                 }
                 dev.flush()
             } finally {
                 main.removeCallbacks(watch)
                 unregisterReceiver(detach)
             }
+        }
+    }
+
+    /** Copies files onto the data partition of a Ventoy drive, keeping what is there. */
+    private fun addFiles(drive: BlockDevice, job: FlashJob) {
+        val parts = ArrayList<Pair<Long, Long>>()
+        DriveDetails.describe(drive, parts)
+        if (DriveDetails.summary(drive, parts)?.ventoy == null)
+            throw BootrixException("This drive has no Ventoy on it")
+        FlashState.files = job.files
+        // Every file is opened once first, so that an unreadable one stops the job before it writes.
+        job.files.forEach { UriSource.open(this, it.uri).close() }
+
+        AsyncBlockDevice(drive).use { dev ->
+            val volume = ExFatEditor(dev, Partition(parts[0].first, parts[0].second))
+            val wanted = job.files.filter { !volume.exists(it.name) }
+            if (volume.spaceNeeded(wanted.map { it.size }) > volume.freeBytes)
+                throw BootrixException("Not enough space on the drive")
+            var count = 0
+            for (item in job.files) {
+                checkCancel()
+                if (volume.exists(item.name)) {
+                    item.state = CopyItem.State.ALREADY_THERE
+                    log("Already on the drive: ${item.name}")
+                    continue
+                }
+                log("Copying ${item.name} (${formatSize(item.size)})")
+                UriSource.open(this, item.uri).use { source ->
+                    item.state = CopyItem.State.COPYING
+                    lastStage = ""
+                    var done = 0L
+                    update("Copying", 0, source.size)
+                    val added = volume.add(item.name, source, this) {
+                        done += it
+                        update("Copying", done, source.size)
+                    }
+                    if (job.options.verify && !skipVerify()) {
+                        item.state = CopyItem.State.VERIFYING
+                        lastStage = ""
+                        var read = 0L
+                        update("Verifying", 0, source.size)
+                        added.verify(dev, this) {
+                            read += it
+                            update("Verifying", read, source.size)
+                        }
+                    }
+                }
+                item.state = CopyItem.State.COPIED
+                count++
+                FlashState.changed()
+            }
+            dev.flush()
+            FlashState.copied = CopyResult(
+                count, job.files.size - count, !job.options.verify || FlashState.skipVerify
+            )
         }
     }
 

@@ -40,6 +40,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
+import android.text.TextUtils
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -56,6 +58,10 @@ import com.yawstar.bootrix.core.DriveSummary
 import com.yawstar.bootrix.core.IsoDetails
 import com.yawstar.bootrix.core.formatSize
 import com.yawstar.bootrix.core.ErrorKind
+import com.yawstar.bootrix.core.BootrixException
+import com.yawstar.bootrix.core.ExFatEditor
+import com.yawstar.bootrix.core.ExFatEntry
+import com.yawstar.bootrix.core.Partition
 import com.yawstar.bootrix.core.FileSystemType
 import com.yawstar.bootrix.core.FlashOptions
 import com.yawstar.bootrix.core.Flasher
@@ -67,8 +73,19 @@ import com.yawstar.bootrix.usb.UsbBlockDevice
 
 private const val ACTION_PERMISSION = "com.yawstar.bootrix.USB_PERMISSION"
 private const val PICK_ISO = 1
+private const val PICK_FILES = 2
+/** What Ventoy can start from. */
+private val BOOTABLE = listOf(".iso", ".wim", ".img", ".vhd", ".vhdx", ".efi")
 private const val VERIFYING = "Verifying" // stage name used by the core engine
 private const val ACTION_INFO_PERMISSION = "com.yawstar.bootrix.USB_INFO_PERMISSION"
+
+/** What is on a drive that already has Ventoy. */
+private class VentoyContent(val files: List<ExFatEntry>, val free: Long, val problem: String? = null) {
+    fun has(name: String) = files.any { it.name.equals(name, ignoreCase = true) }
+}
+
+/** One file on the copy screen. */
+private class FileRow(val view: View, val icon: ImageView, val name: TextView, val bar: SlimProgressBar, val detail: TextView)
 
 private class PartitionRow(val view: View, val title: TextView, val size: EditText, val type: Spinner, val label: EditText)
 
@@ -120,6 +137,7 @@ class MainActivity : Activity() {
     private lateinit var workLog: TextView
     private lateinit var workButton: Button
     private var isoName = ""
+    private var verifyCopies = true
     private var isoSystem: String? = null
     private var isoSize = 0L
     private var sheet: Dialog? = null
@@ -134,6 +152,13 @@ class MainActivity : Activity() {
     private val idFormat = View.generateViewId()
     private val idVentoy = View.generateViewId()
     private lateinit var ventoyCard: LinearLayout
+    private val ventoyDrives = HashMap<String, VentoyContent>()
+    private lateinit var ventoyContent: LinearLayout
+    private lateinit var ventoyList: TextView
+    private lateinit var addButton: Button
+    private lateinit var workFiles: LinearLayout
+    private var fileRows: List<FileRow> = emptyList()
+    private var copyDialog: Dialog? = null
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -149,6 +174,8 @@ class MainActivity : Activity() {
                     ejected.retainAll(present)
                     asked.retainAll(present)
                     driveSizes.keys.retainAll(present)
+                    ventoyDrives.keys.retainAll(present)
+                    copyDialog?.dismiss()
                     warning?.dismiss() // the drive it names may be gone
                 }
                 refreshDevices()
@@ -184,6 +211,7 @@ class MainActivity : Activity() {
             schemeSpinner.setSelection(saved.getInt("scheme"))
             toolSpinner.setSelection(saved.getInt("tool"))
             saved.getString("label")?.let { labelEdit.setText(it) }
+            verifyCopies = saved.getBoolean("verifyCopies", true)
             bypass.isChecked = saved.getBoolean("bypass")
             verify.isChecked = saved.getBoolean("verify", true)
             saved.getString("iso")?.let { setIso(Uri.parse(it)) }
@@ -200,6 +228,7 @@ class MainActivity : Activity() {
         outState.putInt("scheme", schemeSpinner.selectedItemPosition)
         outState.putInt("tool", toolSpinner.selectedItemPosition)
         outState.putString("label", labelEdit.text.toString())
+        outState.putBoolean("verifyCopies", verifyCopies)
         outState.putBoolean("bypass", bypass.isChecked)
         outState.putBoolean("verify", verify.isChecked)
     }
@@ -221,6 +250,7 @@ class MainActivity : Activity() {
         warning?.dismiss()
         checksum?.dismiss()
         sheet?.dismiss()
+        copyDialog?.dismiss()
         super.onDestroy()
     }
 
@@ -433,6 +463,14 @@ class MainActivity : Activity() {
         }
         ventoyCard.addView(more)
         ventoyCard.addView(about)
+        // Only for a drive that already has Ventoy.
+        ventoyContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ventoyList = text("", 13f, p.text)
+        ventoyContent.addView(ventoyList, spaced(8))
+        addButton = button(R.string.add_isos, p.primary) { pickFiles() }
+        ventoyContent.addView(addButton, spaced(8))
+        ventoyContent.addView(text(getString(R.string.ventoy_again), 12f, p.muted), spaced(6))
+        ventoyCard.addView(ventoyContent)
 
         formatCard = card(root, R.string.disk_tools)
         toolSpinner = spinner(listOf(R.string.tool_format, R.string.tool_clean, R.string.tool_scan, R.string.tool_capacity)
@@ -541,6 +579,12 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(10), dp(16), dp(10))
         }
         panel.addView(workIso, edge(8))
+        workFiles = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(p.card, 12)
+            setPadding(dp(20), dp(10), dp(16), dp(10))
+        }
+        panel.addView(workFiles, edge(8))
         panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
 
         workTitle = line(24f, p.text)
@@ -615,8 +659,11 @@ class MainActivity : Activity() {
             Task.SCAN -> R.string.work_scan
             Task.CAPACITY -> R.string.work_capacity
             Task.VENTOY -> R.string.work_ventoy
+            Task.ADD_ISO -> R.string.work_copy
         })
         val number = when (stage) { "Checking drive" -> 1; "Writing", "Copying", "Finishing" -> 2; VERIFYING -> 3; else -> 0 }
+        workFiles.visibility = if (FlashState.task == Task.ADD_ISO) View.VISIBLE else View.GONE
+        if (FlashState.task == Task.ADD_ISO) return renderCopy(stage)
         workStep.text = if (flashing && number > 0)
             getString(R.string.step_of, number, if (verify.isChecked) 3 else 2, stage)
         else getString(R.string.step_name, stage)
@@ -630,6 +677,174 @@ class MainActivity : Activity() {
         workSpeed.text = FlashState.stalled.ifEmpty { FlashState.speed }
         workSpeed.setTextColor(if (FlashState.stalled.isEmpty()) p.accent else p.warn)
         workLog.text = FlashState.logText().lines().takeLast(4).joinToString("\n")
+    }
+
+    /** The work screen while files are copied: one entry per file, the bar for all of them. */
+    private fun renderCopy(stage: String) {
+        val files = FlashState.files
+        // Rebuilt for a new job: the names are what tell one from another.
+        if (fileRows.size != files.size || files.indices.any { fileRows[it].name.text.toString() != files[it].name }) {
+            workFiles.removeAllViews()
+            fileRows = files.map { fileRow(it.name).also { row -> workFiles.addView(row.view, spaced(4)) } }
+        }
+        val current = files.indexOfFirst {
+            it.state == CopyItem.State.COPYING || it.state == CopyItem.State.VERIFYING
+        }
+        val part = if (FlashState.total > 0) FlashState.done.toFloat() / FlashState.total else FlashState.percent / 100f
+        var done = 0.0
+        files.forEachIndexed { i, item ->
+            val checking = item.state == CopyItem.State.VERIFYING
+            val line = when (item.state) {
+                CopyItem.State.WAITING -> getString(R.string.copy_waiting)
+                CopyItem.State.COPIED -> "✓ " + getString(R.string.copy_done)
+                CopyItem.State.ALREADY_THERE -> getString(R.string.copy_already)
+                else -> {
+                    var s = "${FlashState.percent}%"
+                    if (FlashState.total > 0) s += " · ${formatSize(FlashState.done)} / ${formatSize(FlashState.total)}"
+                    if (checking) s = getString(R.string.copy_checking) + " " + s
+                    if (FlashState.speed.isNotEmpty()) s += "\n${FlashState.speed}"
+                    s
+                }
+            }
+            val row = fileRows[i]
+            val active = item.state == CopyItem.State.COPYING || item.state == CopyItem.State.VERIFYING
+            val finished = item.state == CopyItem.State.COPIED
+            row.icon.setImageResource(if (finished) R.drawable.ic_check_circle else R.drawable.ic_disc)
+            row.icon.imageTintList = ColorStateList.valueOf(if (finished || active) p.accent else p.muted)
+            row.bar.visibility = if (active) View.VISIBLE else View.GONE
+            row.bar.setRunning(active)
+            if (active) row.bar.setFraction(part)
+            row.detail.text = line
+            done += when (item.state) {
+                CopyItem.State.COPIED, CopyItem.State.ALREADY_THERE -> item.size.toDouble()
+                CopyItem.State.COPYING -> item.size * part * (if (verifyCopies && !FlashState.skipVerify) 0.5 else 1.0)
+                CopyItem.State.VERIFYING -> item.size * (0.5 + part * 0.5)
+                CopyItem.State.WAITING -> 0.0
+            }
+        }
+        val all = files.sumOf { it.size }
+        val fraction = if (all > 0) (done / all).toFloat() else 0f
+        workStep.text = if (current < 0) getString(R.string.step_name, stage)
+        else getString(
+            if (files[current].state == CopyItem.State.VERIFYING) R.string.checking_n else R.string.copying_n,
+            current + 1, files.size
+        )
+        workBar.setFraction(fraction)
+        workAmount.text = "${(fraction * 100).toInt()}%"
+        workSpeed.text = FlashState.stalled
+        workSpeed.setTextColor(p.warn)
+        workButton.text = getString(if (stage == VERIFYING) R.string.skip_verify else R.string.cancel)
+        workButton.isEnabled = !(stage == VERIFYING && FlashState.skipVerify)
+        workLog.text = ""
+    }
+
+    private fun fileRow(name: String): FileRow {
+        val view = LinearLayout(this).apply { setPadding(0, dp(4), 0, dp(4)) }
+        val icon = ImageView(this)
+        view.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(14); topMargin = dp(4) })
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val title = text(name, 15f, p.text).apply {
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.MIDDLE
+        }
+        val bar = SlimProgressBar(this, p)
+        val detail = text("", 13f, p.muted)
+        column.addView(title)
+        column.addView(bar)
+        column.addView(detail)
+        view.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+        return FileRow(view, icon, title, bar, detail)
+    }
+
+    // ---- adding files to a Ventoy drive ----
+
+    private fun updateVentoyContent() {
+        val content = selectedDevice()?.takeIf { it.deviceName !in ejected }?.let { ventoyDrives[it.deviceName] }
+        ventoyContent.visibility = if (content == null) View.GONE else View.VISIBLE
+        if (content == null) return
+        // A volume that cannot be read safely is explained instead of offered.
+        addButton.visibility = if (content.problem == null) View.VISIBLE else View.GONE
+        content.problem?.let { ventoyList.text = it; return }
+        val images = content.files.filter { f -> !f.isDir && BOOTABLE.any { f.name.lowercase().endsWith(it) } }
+        val lines = if (images.isEmpty()) getString(R.string.no_images)
+        else images.joinToString("\n") { "•  ${it.name}  (${formatSize(it.size)})" }
+        ventoyList.text = getString(R.string.on_drive, formatSize(content.free)) + "\n" + lines
+    }
+
+    private fun pickFiles() {
+        if (FlashState.running) return
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        startActivityForResult(i, PICK_FILES)
+    }
+
+    /** Looks up names and sizes of the picked files, then asks before copying. */
+    private fun picked(uris: List<Uri>) {
+        Thread {
+            val refused = ArrayList<String>()
+            val items = uris.mapNotNull { uri ->
+                var name = uri.lastPathSegment ?: "file"
+                var size = 0L
+                try {
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                        if (it.moveToFirst()) name = it.getString(0)
+                    }
+                    size = contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L
+                } catch (e: Exception) {
+                    // Reported below as a file that cannot be used.
+                }
+                if (size <= 0 || BOOTABLE.none { name.lowercase().endsWith(it) }) {
+                    refused.add(name)
+                    null
+                } else CopyItem(uri, ExFatEditor.safeName(name), size)
+            }
+            runOnUiThread { if (!isDestroyed) confirmCopy(items, refused) }
+        }.start()
+    }
+
+    private fun confirmCopy(items: List<CopyItem>, refused: List<String>) {
+        if (FlashState.running || copyDialog?.isShowing == true) return
+        val device = selectedDevice() ?: return toast(getString(R.string.no_usb))
+        if (device.deviceName in ejected) return toast(getString(R.string.ejected))
+        val content = ventoyDrives[device.deviceName]
+        val fresh = items.filter { content?.has(it.name) != true }
+        val total = fresh.sumOf { it.size }
+        val fits = content == null || content.problem != null || total <= content.free
+
+        val message = StringBuilder()
+        items.forEach {
+            message.append("•  ${it.name}  (${formatSize(it.size)})")
+            if (content?.has(it.name) == true) message.append("  —  ").append(getString(R.string.copy_already))
+            message.append('\n')
+        }
+        refused.forEach { message.append("✗  $it  —  ").append(getString(R.string.copy_unusable)).append('\n') }
+        if (content != null && content.problem == null) message.append('\n')
+            .append(getString(R.string.copy_space, formatSize(total), formatSize(content.free)))
+        if (!fits) message.append('\n').append(getString(R.string.copy_no_space))
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(8), dp(24), 0)
+        }
+        box.addView(text(message.toString().trim(), 14f))
+        val check = check(R.string.copy_verify, true)
+        box.addView(check, spaced(8))
+        val builder = AlertDialog.Builder(this)
+            .setTitle(R.string.copy_title)
+            .setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton(R.string.cancel, null)
+        if (fits && fresh.isNotEmpty()) builder.setPositiveButton(R.string.copy_action) { _, _ ->
+            copy(device, fresh, check.isChecked)
+        }
+        copyDialog = builder.showThemed()
+    }
+
+    private fun copy(device: UsbDevice, items: List<CopyItem>, verifyAfter: Boolean) {
+        if (FlashState.running) return
+        verifyCopies = verifyAfter
+        val options = FlashOptions(verify = verifyAfter)
+        FlashState.pending = FlashJob(device, Task.ADD_ISO, null, options, files = items)
+        startForegroundService(Intent(this, FlashService::class.java))
     }
 
     private fun usbReady(): Boolean {
@@ -653,6 +868,7 @@ class MainActivity : Activity() {
         enable(actionGroup, !running && ready)
         enable(flashCard, !running && ready)
         enable(formatCard, !running && ready)
+        updateVentoyContent()
         enable(ventoyCard, !running && ready)
         enable(optionsCard, !running && ready && (!flash || haveIso))
         enable(start, running || (ready && (!flash || haveIso)))
@@ -739,18 +955,33 @@ class MainActivity : Activity() {
         status.text = if (FlashState.running) "" else FlashState.stage
         logView.text = FlashState.logText().lines().takeLast(40).joinToString("\n")
         start.text = getString(if (FlashState.running) R.string.cancel else R.string.start)
+        val copied = FlashState.copied
+        if (copied != null && !FlashState.running) {
+            FlashState.copied = null
+            sheet?.dismiss()
+            val summary = resources.getQuantityString(R.plurals.images_copied, copied.count, copied.count)
+            val notes = ArrayList<String>()
+            if (copied.verifySkipped) notes.add(getString(R.string.ready_unverified))
+            notes.add(getString(R.string.secure_boot_note))
+            sheet = ReadySheet.show(this, p, summary, R.string.next_choose_image, notes) { eject() }
+        }
         val result = FlashState.result
         if (result != null && !FlashState.running) {
             FlashState.result = null
             sheet?.dismiss()
-            sheet = ReadySheet.show(this, p, result) { eject() }
+            sheet = ReadySheet.show(
+                this, p, getString(R.string.ready_written, result.isoName.replace("\n", " — ")),
+                if (result.uefiOnly) R.string.next_choose_uefi else R.string.next_choose,
+                if (result.verifySkipped) listOf(getString(R.string.ready_unverified)) else emptyList()
+            ) { eject() }
         }
         if (FlashState.ventoyDone && !FlashState.running) {
             FlashState.ventoyDone = false
             AlertDialog.Builder(this)
                 .setTitle(R.string.ventoy_done_title)
                 .setMessage(R.string.ventoy_done)
-                .setPositiveButton(R.string.eject) { _, _ -> eject() }
+                .setPositiveButton(R.string.add_isos) { _, _ -> pickFiles() }
+                .setNeutralButton(R.string.eject) { _, _ -> eject() }
                 .setNegativeButton(R.string.close, null)
                 .showThemed()
         }
@@ -775,7 +1006,11 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(getString(advice) + "\n\n" + detail)
-            .setPositiveButton(R.string.retry) { _, _ -> refreshDevices(); deviceSpinner.post { begin() } }
+            // A failed copy is retried by copying again, never by the Start button, which erases.
+            .setPositiveButton(R.string.retry) { _, _ ->
+                refreshDevices()
+                deviceSpinner.post { if (FlashState.task == Task.ADD_ISO) pickFiles() else begin() }
+            }
             .setNeutralButton(R.string.copy_log) { _, _ -> copyLog() }
             .setNegativeButton(R.string.close, null)
             .showThemed()
@@ -847,6 +1082,15 @@ class MainActivity : Activity() {
                         // Asked last: some sticks dislike this command.
                         val locked = dev.writeProtected()
                         lines.add("Write protected: ${if (locked == null) "unknown" else if (locked) "YES" else "no"}")
+                        val content = if (summary?.ventoy == null) null else try {
+                            val volume = ExFatEditor(dev, Partition(parts[0].first, parts[0].second))
+                            VentoyContent(volume.entries.toList(), volume.freeBytes)
+                        } catch (e: BootrixException) {
+                            VentoyContent(emptyList(), 0, e.message)
+                        }
+                        runOnUiThread {
+                            if (content == null) ventoyDrives.remove(name) else ventoyDrives[name] = content
+                        }
                         Triple(lines.joinToString("\n"), bytes, summary)
                     }
                 }
@@ -856,6 +1100,7 @@ class MainActivity : Activity() {
                 result.onSuccess { (details, bytes, summary) ->
                     driveText.text = "$basic\n$details"
                     showSummary(bytes, summary)
+                    applyState()
                 }.onFailure {
                     driveText.text = basic
                     setSummary(it.message ?: "Cannot read the drive", color = p.danger)
@@ -876,6 +1121,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 result.onSuccess {
                     ejected.add(device.deviceName)
+                    ventoyDrives.remove(device.deviceName)
                     applyState()
                     driveText.text = ""
                     setSummary(getString(R.string.ejected), color = p.accent)
@@ -904,6 +1150,13 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_FILES && resultCode == RESULT_OK) {
+            val clip = data?.clipData
+            val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri }
+            else listOfNotNull(data?.data)
+            if (uris.isNotEmpty()) picked(uris)
+            return
+        }
         val uri = data?.data ?: return
         if (requestCode == PICK_ISO && resultCode == RESULT_OK) setIso(uri)
     }
@@ -1043,7 +1296,7 @@ class MainActivity : Activity() {
 
     private fun cancelJob() {
         AlertDialog.Builder(this)
-            .setMessage(R.string.cancel_message)
+            .setMessage(if (FlashState.task == Task.ADD_ISO) R.string.cancel_copy else R.string.cancel_message)
             .setNegativeButton(R.string.keep_going, null)
             .setPositiveButton(R.string.stop) { _, _ -> FlashState.cancel = true }
             .showThemed()

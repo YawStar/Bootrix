@@ -1,0 +1,461 @@
+package com.yawstar.bootrix.core
+
+import java.util.Calendar
+import java.util.zip.CRC32
+
+/** A file in the root folder of an exFAT volume. */
+class ExFatEntry(val name: String, val size: Long, val isDir: Boolean)
+
+/** A run of consecutive sectors holding part of a file. */
+class Extent(val lba: Long, val bytes: Long)
+
+/** What [ExFatEditor.add] wrote, for reading it back. */
+class AddedFile(val name: String, val size: Long, val crc: Long, private val extents: List<Extent>) {
+    fun verify(dev: BlockDevice, progress: Progress, onBytes: (Int) -> Unit) {
+        val buf = ByteArray(1 shl 20)
+        val sum = CRC32()
+        for (e in extents) {
+            var pos = 0L
+            while (pos < e.bytes) {
+                progress.checkCancel()
+                if (progress.skipVerify()) return
+                val n = minOf(e.bytes - pos, buf.size.toLong()).toInt()
+                dev.read(e.lba + pos / 512, buf, 0, (n + 511) / 512)
+                sum.update(buf, 0, n)
+                pos += n
+                onBytes(n)
+            }
+        }
+        if (sum.value != crc) throw BootrixException("$name reads back differently from what was written", ErrorKind.VERIFY)
+    }
+}
+
+/**
+ * Adds files to the root folder of an exFAT volume that already holds data.
+ * Nothing that is already there is moved or overwritten: only clusters that are
+ * free in the bitmap and unused by every file are written, and a new file only
+ * appears once its data is on the drive.
+ */
+class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
+    private val boot = ByteArray(512)
+    private val fatAt: Long
+    private val heapAt: Long
+    private val count: Int
+    private val spc: Int
+    private val clusterBytes: Long
+    private val fat: IntArray
+    private val bitmap: ByteArray
+    private val bitmapClusters: List<Int>
+    private val upcase = CharArray(65536) { it.toChar() }
+    private val rootClusters = ArrayList<Int>()
+    private var root: ByteArray
+    /** Bit per cluster: taken according to the bitmap or to any file. */
+    private val used: BooleanArray
+    val label: String
+
+    private val files = ArrayList<ExFatEntry>()
+    /** Files and folders in the root folder. */
+    val entries: List<ExFatEntry> get() = files
+
+    init {
+        if (dev.blockSize != 512) throw BootrixException("Unsupported sector size: ${dev.blockSize}")
+        dev.read(part.startLba, boot, 0, 1)
+        if (String(boot, 3, 8, Charsets.US_ASCII) != "EXFAT   " || boot.le16(510) != 0xAA55)
+            throw BootrixException("The first partition is not exFAT")
+        if (boot.u8(108) != 9 || boot.u8(110) != 1) throw damaged("unsupported exFAT layout")
+        val fatOffset = boot.le32(80)
+        val fatLength = boot.le32(84)
+        val heap = boot.le32(88)
+        val clusters = boot.le32(92)
+        val shift = boot.u8(109)
+        if (shift > 16 || clusters <= 0 || clusters > 50_000_000 || fatLength * 128 < clusters + 2 ||
+            fatOffset < 24 || heap < fatOffset + fatLength || heap + (clusters shl shift) > part.sectors
+        ) throw damaged("the volume header does not add up")
+        fatAt = part.startLba + fatOffset
+        heapAt = part.startLba + heap
+        count = clusters.toInt()
+        spc = 1 shl shift
+        clusterBytes = spc * 512L
+
+        fat = IntArray(count + 2)
+        val buf = ByteArray(1 shl 20)
+        var index = 0
+        var sector = 0L
+        while (index < fat.size) {
+            val n = minOf((buf.size / 512).toLong(), fatLength - sector).toInt()
+            dev.read(fatAt + sector, buf, 0, n)
+            var o = 0
+            while (o < n * 512 && index < fat.size) {
+                fat[index++] = buf.le32(o).toInt()
+                o += 4
+            }
+            sector += n
+        }
+
+        rootClusters.addAll(chain(boot.le32(96).toInt(), false, Long.MAX_VALUE))
+        root = load(rootClusters)
+
+        var bitmapFirst = 0
+        var bitmapSize = 0L
+        var upFirst = 0
+        var upSize = 0L
+        var name = ""
+        forEntries(root) { at ->
+            when (root.u8(at)) {
+                0x81 -> if (root.u8(at + 1) and 1 == 0) {
+                    bitmapFirst = root.le32(at + 20).toInt()
+                    bitmapSize = root.le64(at + 24)
+                }
+                0x82 -> {
+                    upFirst = root.le32(at + 20).toInt()
+                    upSize = root.le64(at + 24)
+                }
+                0x83 -> name = String(root, at + 2, minOf(root.u8(at + 1), 11) * 2, Charsets.UTF_16LE)
+            }
+        }
+        label = name
+        if (bitmapFirst < 2 || bitmapSize < (count + 7) / 8) throw damaged("no allocation bitmap")
+        if (upFirst < 2 || upSize !in 2..262144) throw damaged("no upper case table")
+
+        bitmapClusters = chain(bitmapFirst, false, clustersFor(bitmapSize))
+        if (bitmapClusters.size < clustersFor(bitmapSize)) throw damaged("the allocation bitmap is cut short")
+        bitmap = load(bitmapClusters)
+
+        val up = load(chain(upFirst, false, clustersFor(upSize)))
+        var i = 0
+        var o = 0
+        while (o + 1 < upSize && i < 65536) {
+            val v = up.le16(o)
+            o += 2
+            if (v == 0xFFFF && o + 1 < upSize) {
+                i += up.le16(o)
+                o += 2
+            } else upcase[i++] = v.toChar()
+        }
+
+        used = BooleanArray(count + 2)
+        for (c in 2 until count + 2) used[c] = bitmap[(c - 2) / 8].toInt() and (1 shl ((c - 2) % 8)) != 0
+        rootClusters.forEach { used[it] = true }
+        walk(root, files, 0)
+    }
+
+    private fun damaged(why: String) =
+        BootrixException("Cannot add files safely: $why. Check the drive on a PC first")
+
+    private fun clustersFor(bytes: Long) = (bytes + clusterBytes - 1) / clusterBytes
+
+    private fun lba(c: Int) = heapAt + (c - 2L) * spc
+
+    private fun chain(first: Int, contiguous: Boolean, limit: Long): List<Int> {
+        val out = ArrayList<Int>()
+        var c = first
+        while (out.size < limit && c >= 2 && c < count + 2) {
+            out.add(c)
+            if (out.size > count) throw damaged("a cluster chain loops")
+            c = if (contiguous) c + 1 else fat[c]
+        }
+        return out
+    }
+
+    private fun load(clusters: List<Int>): ByteArray {
+        if (clusters.size * clusterBytes > 64 shl 20) throw damaged("a folder or table is too large")
+        val out = ByteArray((clusters.size * clusterBytes).toInt())
+        clusters.forEachIndexed { i, c -> dev.read(lba(c), out, (i * clusterBytes).toInt(), spc) }
+        return out
+    }
+
+    private inline fun forEntries(dir: ByteArray, action: (Int) -> Unit) {
+        var at = 0
+        while (at + 32 <= dir.size && dir.u8(at) != 0) {
+            action(at)
+            at += 32
+        }
+    }
+
+    /** Marks the clusters of every file below [dir]; fills [list] with its direct children. */
+    private fun walk(dir: ByteArray, list: MutableList<ExFatEntry>?, depth: Int) {
+        if (depth > 32) throw damaged("folders are nested too deeply")
+        forEntries(dir) { at ->
+            if (dir.u8(at) != 0x85) return@forEntries
+            val extra = dir.u8(at + 1)
+            val s = at + 32
+            if (extra < 2 || at + (extra + 1) * 32 > dir.size || dir.u8(s) != 0xC0) return@forEntries
+            val isDir = dir.le16(at + 4) and 0x10 != 0
+            val length = dir.u8(s + 3)
+            val first = dir.le32(s + 20).toInt()
+            val size = dir.le64(s + 24)
+            val contiguous = dir.u8(s + 1) and 2 != 0
+            var clusters: List<Int> = emptyList()
+            if (first >= 2 && size > 0) {
+                clusters = chain(first, contiguous, clustersFor(size))
+                clusters.forEach { used[it] = true }
+            }
+            if (list != null) {
+                val name = StringBuilder()
+                for (i in 0 until length) {
+                    val e = at + 64 + i / 15 * 32
+                    if (e + 32 > at + (extra + 1) * 32) break
+                    name.append(dir.le16(e + 2 + i % 15 * 2).toChar())
+                }
+                list.add(ExFatEntry(name.toString(), size, isDir))
+            }
+            if (isDir && clusters.isNotEmpty()) walk(load(clusters), null, depth + 1)
+        }
+    }
+
+    val totalBytes: Long get() = count * clusterBytes
+
+    val freeBytes: Long get() = (2 until count + 2).count { !used[it] } * clusterBytes
+
+    /** Space that files of these sizes will take, rounded to whole clusters. */
+    fun spaceNeeded(sizes: List<Long>): Long = sizes.sumOf { clustersFor(it) * clusterBytes }
+
+    private fun upper(s: String) = String(CharArray(s.length) { upcase[s[it].code] })
+
+    fun exists(name: String): Boolean = upper(name).let { u -> files.any { upper(it.name) == u } }
+
+    /**
+     * Writes [src] as [name] in the root folder. A cancel or an error leaves the
+     * volume with the files it had before.
+     */
+    fun add(name: String, src: RandomSource, progress: Progress, onBytes: (Int) -> Unit = {}): AddedFile {
+        if (name != safeName(name)) throw BootrixException("The name cannot be used: $name")
+        if (exists(name)) throw BootrixException("A file with this name is already on the drive: $name")
+        val size = src.size
+        val records = 2 + (name.length + 14) / 15
+
+        // Room in the folder first, then room for the data.
+        var slot = freeSlot(records)
+        var grow = 0
+        if (slot < 0) {
+            val tail = trailingFree()
+            grow = clustersFor((records - tail) * 32L).toInt()
+            slot = root.size / 32 - tail
+        }
+        val need = clustersFor(size)
+        var free = 0L
+        for (c in 2 until count + 2) if (!used[c]) free++
+        if (need + grow > free) throw BootrixException("Not enough space on the drive for $name")
+
+        val taken = pick(need.toInt())
+        taken.forEach { used[it] = true }
+        val extraDir = pick(grow)
+        taken.forEach { used[it] = false }
+
+        val runs = runs(taken)
+        val contiguous = runs.size <= 1
+        val wasDirty = boot.u8(106) and 2 != 0
+        var committed = false
+        try {
+            setDirty(true)
+            val extents = ArrayList<Extent>()
+            val crc = CRC32()
+            val buf = ByteArray(1 shl 20)
+            var pos = 0L
+            for ((first, length) in runs) {
+                val bytes = minOf(length * clusterBytes, size - pos)
+                extents.add(Extent(lba(first), bytes))
+                var done = 0L
+                while (done < bytes) {
+                    progress.checkCancel()
+                    val n = minOf(bytes - done, buf.size.toLong()).toInt()
+                    src.read(pos, buf, 0, n)
+                    crc.update(buf, 0, n)
+                    val sectors = (n + 511) / 512
+                    buf.fill(0, n, sectors * 512)
+                    dev.write(lba(first) + done / 512, buf, 0, sectors)
+                    done += n
+                    pos += n
+                    onBytes(n)
+                }
+            }
+            dev.flush()
+            progress.checkCancel()
+            commit(name, size, taken, contiguous, extraDir, slot, records)
+            committed = true
+            files.add(ExFatEntry(name, size, false))
+            return AddedFile(name, size, crc.value, extents)
+        } finally {
+            // A drive that was already marked dirty stays that way, so a PC still checks it.
+            try {
+                setDirty(wasDirty)
+            } catch (e: BootrixException) {
+                if (committed) throw e
+            }
+        }
+    }
+
+    /** Free clusters: one run if there is one long enough, otherwise whatever is free. */
+    private fun pick(n: Int): List<Int> {
+        if (n == 0) return emptyList()
+        var run = 0
+        for (c in 2 until count + 2) {
+            run = if (used[c]) 0 else run + 1
+            if (run == n) return List(n) { c - n + 1 + it }
+        }
+        val out = ArrayList<Int>(n)
+        var c = 2
+        while (out.size < n && c < count + 2) {
+            if (!used[c]) out.add(c)
+            c++
+        }
+        if (out.size < n) throw BootrixException("Not enough space on the drive")
+        return out
+    }
+
+    private fun runs(clusters: List<Int>): List<Pair<Int, Int>> {
+        val out = ArrayList<Pair<Int, Int>>()
+        for (c in clusters) {
+            val last = out.lastOrNull()
+            if (last != null && last.first + last.second == c) out[out.size - 1] = last.first to last.second + 1
+            else out.add(c to 1)
+        }
+        return out
+    }
+
+    private fun freeSlot(records: Int): Int {
+        var run = 0
+        var ended = false
+        for (i in 0 until root.size / 32) {
+            val type = root.u8(i * 32)
+            if (type == 0) ended = true
+            run = if (ended || type < 0x80) run + 1 else 0
+            if (run == records) return i - records + 1
+        }
+        return -1
+    }
+
+    private fun trailingFree(): Int {
+        var free = 0
+        var ended = false
+        for (i in 0 until root.size / 32) {
+            val type = root.u8(i * 32)
+            if (type == 0) ended = true
+            free = if (ended || type < 0x80) free + 1 else 0
+        }
+        return free
+    }
+
+    private fun setDirty(dirty: Boolean) {
+        boot.put8(106, if (dirty) boot.u8(106) or 2 else boot.u8(106) and 2.inv())
+        dev.write(part.startLba, boot, 0, 1)
+        dev.flush()
+    }
+
+    private fun commit(
+        name: String, size: Long, taken: List<Int>, contiguous: Boolean, extraDir: List<Int>, slot: Int, records: Int
+    ) {
+        val fatSectors = sortedSetOf<Int>()
+        fun link(c: Int, next: Int) {
+            fat[c] = next
+            fatSectors.add(c / 128)
+        }
+        if (!contiguous) taken.forEachIndexed { i, c -> link(c, if (i == taken.lastIndex) -1 else taken[i + 1]) }
+
+        val before = root.size
+        if (extraDir.isNotEmpty()) {
+            root = root.copyOf((before + extraDir.size * clusterBytes).toInt())
+            var previous = rootClusters.last()
+            for (c in extraDir) {
+                link(previous, c)
+                previous = c
+                rootClusters.add(c)
+            }
+            link(previous, -1)
+        }
+        val at = slot * 32
+        root.fill(0, at, at + records * 32)
+        entrySet(at, name, size, taken.firstOrNull() ?: 0, contiguous && taken.isNotEmpty())
+
+        val bitmapSectors = sortedSetOf<Int>()
+        for (c in taken + extraDir) {
+            used[c] = true
+            val i = (c - 2) / 8
+            bitmap[i] = (bitmap[i].toInt() or (1 shl ((c - 2) % 8))).toByte()
+            bitmapSectors.add(i / 512)
+        }
+
+        // New folder clusters must hold their content before anything points at them.
+        for (i in extraDir.indices) {
+            val c = extraDir[i]
+            dev.write(lba(c), root, (before + i * clusterBytes).toInt(), spc)
+        }
+        val sector = ByteArray(512)
+        for (s in fatSectors) {
+            // Read first: entries of this sector beyond the volume must stay as they are.
+            dev.read(fatAt + s, sector, 0, 1)
+            for (j in 0 until 128) {
+                val c = s * 128 + j
+                if (c < fat.size) sector.put32(j * 4, fat[c].toLong() and 0xFFFFFFFFL)
+            }
+            dev.write(fatAt + s, sector, 0, 1)
+        }
+        for (s in bitmapSectors) {
+            val c = bitmapClusters[s / spc]
+            dev.write(lba(c) + s % spc, bitmap, s * 512, 1)
+        }
+        dev.flush()
+
+        val perCluster = clusterBytes.toInt()
+        for (s in at / 512..(at + records * 32 - 1) / 512) {
+            val c = rootClusters[s * 512 / perCluster]
+            dev.write(lba(c) + s % spc, root, s * 512, 1)
+        }
+        var total = 0L
+        for (c in 2 until count + 2) if (used[c]) total++
+        boot.put8(112, (total * 100 / count).toInt())
+        dev.flush()
+    }
+
+    private fun entrySet(at: Int, name: String, size: Long, first: Int, contiguous: Boolean) {
+        val records = 2 + (name.length + 14) / 15
+        val stamp: Long = Calendar.getInstance().let {
+            (((it.get(Calendar.YEAR) - 1980).toLong() shl 25) or ((it.get(Calendar.MONTH) + 1).toLong() shl 21) or
+                (it.get(Calendar.DAY_OF_MONTH).toLong() shl 16) or (it.get(Calendar.HOUR_OF_DAY).toLong() shl 11) or
+                (it.get(Calendar.MINUTE).toLong() shl 5) or (it.get(Calendar.SECOND) / 2).toLong())
+        }
+        root.put8(at, 0x85)
+        root.put8(at + 1, records - 1)
+        root.put16(at + 4, 0x20)
+        root.put32(at + 8, stamp); root.put32(at + 12, stamp); root.put32(at + 16, stamp)
+        var hash = 0
+        for (ch in upper(name)) {
+            val u = ch.code
+            hash = (((hash and 1) shl 15) + (hash shr 1) + (u and 0xFF)) and 0xFFFF
+            hash = (((hash and 1) shl 15) + (hash shr 1) + (u shr 8)) and 0xFFFF
+        }
+        val s = at + 32
+        root.put8(s, 0xC0)
+        root.put8(s + 1, if (contiguous) 3 else 1)
+        root.put8(s + 3, name.length)
+        root.put16(s + 4, hash)
+        root.put64(s + 8, size)
+        root.put32(s + 20, first.toLong())
+        root.put64(s + 24, size)
+        name.forEachIndexed { i, ch ->
+            val e = at + 64 + i / 15 * 32
+            root.put8(e, 0xC1)
+            root.put16(e + 2 + i % 15 * 2, ch.code)
+        }
+        var sum = 0
+        for (i in 0 until records * 32) {
+            if (i == 2 || i == 3) continue
+            sum = (((sum and 1) shl 15) + (sum shr 1) + (root[at + i].toInt() and 0xFF)) and 0xFFFF
+        }
+        root.put16(at + 2, sum)
+    }
+
+    companion object {
+        /** [name] without the characters exFAT does not allow. */
+        fun safeName(name: String): String {
+            val clean = String(CharArray(name.length) {
+                val c = name[it]
+                if (c < ' ' || c in "\"*/:<>?\\|") '_' else c
+            }).trim().trimEnd('.')
+            if (clean.isEmpty()) return "file"
+            if (clean.length <= 255) return clean
+            val extension = clean.substringAfterLast('.', "").take(16)
+            return clean.take(254 - extension.length) + "." + extension
+        }
+    }
+}

@@ -157,7 +157,7 @@
     <string name="erase_title_ventoy">Erase drive and install Ventoy?</string>
     <string name="erase_action_ventoy">Erase and install</string>
     <string name="ventoy_done_title">Ventoy installed</string>
-    <string name="ventoy_done">1. Eject, unplug and plug the drive in again.\n2. Copy your ISO files to the drive named \"Ventoy\" (with a file manager or on a PC). Do not format it.\n3. Boot the PC from the USB drive and choose an ISO.\n\nWith Secure Boot on, the first start may ask you to enroll Ventoy\'s key.</string>
+    <string name="ventoy_done">Add your ISO files now, or later with a file manager or a PC. Do not format the drive named \"Ventoy\".\n\nWith Secure Boot on, the first start may ask you to enroll Ventoy\'s key.</string>
     <string name="details">Details</string>
     <string name="flash_desc">Write one ISO or image to the drive</string>
     <string name="format_desc">Format, clean or check the drive</string>
@@ -180,4 +180,28 @@
     <string name="vtoy_new">Ventoy %1$s is available. Bootrix was tested with %2$s, so the new one may not install correctly.\n\nDrives already made are not changed.</string>
     <string name="vtoy_use">Use it</string>
     <string name="vtoy_note">If GitHub is blocked where you are, Bootrix also tries SourceForge. If both fail, use a VPN, or get the Linux archive (linux.tar.gz) from someone and choose it above. The file is checked with SHA-256, so a changed file is refused.</string>
+    <string name="add_isos">Add ISO files</string>
+    <string name="ventoy_again">START installs Ventoy again and erases everything on the drive.</string>
+    <string name="on_drive">On this drive  ·  %1$s free</string>
+    <string name="no_images">No ISO files yet.</string>
+    <string name="work_copy">Copying to USB…</string>
+    <string name="copy_title">Copy to the Ventoy drive?</string>
+    <string name="copy_action">Copy</string>
+    <string name="copy_verify">Check the copies after writing</string>
+    <string name="copy_space">To copy: %1$s  ·  Free: %2$s</string>
+    <string name="copy_no_space">There is not enough free space.</string>
+    <string name="copy_already">Already on the drive</string>
+    <string name="copy_unusable">Ventoy cannot start this file</string>
+    <string name="copy_waiting">Waiting…</string>
+    <string name="copy_done">Copied</string>
+    <string name="copy_checking">Checking…</string>
+    <string name="copying_n">Copying %1$d of %2$d</string>
+    <string name="checking_n">Checking %1$d of %2$d</string>
+    <string name="cancel_copy">Stop copying? Files already copied stay on the drive. The unfinished one is left out.</string>
+    <string name="next_choose_image">Choose an image from the Ventoy menu.</string>
+    <string name="secure_boot_note">With Secure Boot on, the first start may ask you to enroll Ventoy’s key.</string>
+    <plurals name="images_copied">
+        <item quantity="one">%1$d image was copied to the USB drive.</item>
+        <item quantity="other">%1$d images were copied to the USB drive.</item>
+    </plurals>
 </resources>

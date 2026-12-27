@@ -81,6 +81,35 @@ fun main(a: Array<String>) {
     }
 
     when (a[0]) {
+        "exadd" -> {
+            // exadd <exFAT image> <cancel after bytes, or 0> <file>...
+            val dev = AsyncBlockDevice(FileDev(a[1]))
+            var copied = 0L
+            val stop = a[2].toLong()
+            val progress = object : Progress by Quiet {
+                override fun isCancelled() = stop > 0 && copied >= stop
+            }
+            try {
+                val volume = ExFatEditor(dev, Partition(0, dev.blockCount))
+                val added = a.drop(3).map { path ->
+                    volume.add(java.io.File(path).name, FileSrc(path), progress) { copied += it }
+                }
+                added.forEach { it.verify(dev, Quiet) {} }
+                dev.flush()
+                println("added ${added.size}")
+            } catch (e: CancelledException) {
+                println("cancelled")
+            } catch (e: BootrixException) {
+                println(e.message)
+            } finally {
+                dev.close()
+            }
+        }
+        "exlist" -> {
+            val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))
+            println("label ${volume.label} free ${volume.freeBytes}")
+            volume.entries.forEach { println("${it.name}\t${it.size}") }
+        }
         "summary" -> {
             val dev = FileDev(a[1])
             val parts = ArrayList<Pair<Long, Long>>()

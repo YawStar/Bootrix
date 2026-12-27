@@ -50,6 +50,9 @@ private const val PICK_VENTOY = 3
 class SettingsActivity : Activity() {
     private lateinit var p: Palette
     private var page = HOME
+    private lateinit var heading: TextView
+    private lateinit var scroll: ScrollView
+    private var shownPage = -1
     private var ventoyStatus: TextView? = null
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.localized(base))
@@ -58,6 +61,7 @@ class SettingsActivity : Activity() {
         p = applyAppearance()
         super.onCreate(savedInstanceState)
         page = savedInstanceState?.getInt("page") ?: HOME
+        buildFrame()
         show()
     }
 
@@ -103,12 +107,12 @@ class SettingsActivity : Activity() {
     private fun modeNames() = listOf(R.string.system_default, R.string.mode_light, R.string.mode_dark).map { getString(it) }
     private fun languageNames() = listOf(getString(R.string.system_default), "English", "မြန်မာ")
 
-    private fun show() {
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(24))
+    /** The toolbar stays for every page, so that the arrow keeps its press effect while pages change. */
+    private fun buildFrame() {
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(64)
         }
-        val bar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val back = ImageButton(this).apply {
             setImageResource(R.drawable.ic_back)
             imageTintList = ColorStateList.valueOf(p.text)
@@ -119,7 +123,25 @@ class SettingsActivity : Activity() {
             setOnClickListener { onBackPressed() }
         }
         bar.addView(back, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8); rightMargin = dp(16) })
-        val title = when (page) {
+        heading = text("", 22f, p.text).apply { typeface = Typeface.DEFAULT_BOLD }
+        bar.addView(heading)
+        scroll = ScrollView(this)
+        val frame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(p.bg)
+            setPadding(0, dp(8), 0, 0)
+        }
+        frame.addView(bar, LinearLayout.LayoutParams(-1, -2))
+        frame.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(frame)
+    }
+
+    private fun show() {
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(24))
+        }
+        heading.setText(when (page) {
             MODE -> R.string.display_mode
             THEME -> R.string.app_theme
             LANGUAGE -> R.string.language
@@ -128,17 +150,14 @@ class SettingsActivity : Activity() {
             GUIDE -> R.string.guide
             LICENSE -> R.string.license
             else -> R.string.settings
-        }
-        bar.addView(text(getString(title), 22f, p.text).apply { typeface = Typeface.DEFAULT_BOLD })
-        bar.minimumHeight = dp(64)
-        body.addView(bar)
+        })
 
         when (page) {
             HOME -> {
                 section(body, R.string.appearance)
-                entry(body, R.string.display_mode, modeNames()[Settings.mode(this)]) { open(MODE) }
-                entry(body, R.string.app_theme, THEMES[Settings.theme(this)].name) { open(THEME) }
-                entry(body, R.string.language, languageNames()[Settings.language(this)]) { open(LANGUAGE) }
+                entry(body, R.string.display_mode, modeNames()[Settings.mode(this)], R.drawable.ic_mode) { open(MODE) }
+                entry(body, R.string.app_theme, THEMES[Settings.theme(this)].name, R.drawable.ic_palette) { open(THEME) }
+                entry(body, R.string.language, languageNames()[Settings.language(this)], R.drawable.ic_language) { open(LANGUAGE) }
                 section(body, R.string.ventoy)
                 entry(body, R.string.ventoy_settings, "v${VentoyStore.selected(this).version}",
                     R.drawable.ic_usb_stick) { open(VENTOY) }
@@ -158,10 +177,12 @@ class SettingsActivity : Activity() {
             LICENSE -> paragraph(body, resources.openRawResource(R.raw.license).bufferedReader().use { it.readText() })
         }
 
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(p.bg)
-            addView(body)
-        })
+        // A redraw of the same page stays where it was; another page starts at the top.
+        val keep = if (shownPage == page) scroll.scrollY else 0
+        shownPage = page
+        scroll.removeAllViews()
+        scroll.addView(body)
+        scroll.post { scroll.scrollTo(0, keep) }
     }
 
     private fun section(body: LinearLayout, title: Int) {

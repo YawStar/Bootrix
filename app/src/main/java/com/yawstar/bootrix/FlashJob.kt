@@ -8,7 +8,16 @@ import com.yawstar.bootrix.core.ErrorKind
 import com.yawstar.bootrix.core.FlashOptions
 import com.yawstar.bootrix.core.PartitionSpec
 
-enum class Task { FLASH, FORMAT, CLEAN, SCAN, CAPACITY, VENTOY }
+enum class Task { FLASH, FORMAT, CLEAN, SCAN, CAPACITY, VENTOY, ADD_ISO }
+
+/** A file chosen to be copied to a Ventoy drive, and how far its copy has got. */
+class CopyItem(val uri: Uri, val name: String, val size: Long) {
+    enum class State { WAITING, COPYING, VERIFYING, COPIED, ALREADY_THERE }
+    @Volatile var state = State.WAITING
+}
+
+/** A finished copy that the user has not been told about yet. */
+class CopyResult(val count: Int, val already: Int, val verifySkipped: Boolean)
 
 /** What the user asked for. */
 class FlashJob(
@@ -18,7 +27,8 @@ class FlashJob(
     val options: FlashOptions,
     val partitions: List<PartitionSpec> = emptyList(),
     val full: Boolean = false,
-    val isoName: String = ""
+    val isoName: String = "",
+    val files: List<CopyItem> = emptyList()
 )
 
 /** A successful flash that the user has not been told about yet. */
@@ -36,6 +46,9 @@ object FlashState {
     @Volatile var result: FlashResult? = null
     /** A finished Ventoy install that the user has not been told about yet. */
     @Volatile var ventoyDone = false
+    /** Files of the running or last copy to a Ventoy drive. */
+    @Volatile var files: List<CopyItem> = emptyList()
+    @Volatile var copied: CopyResult? = null
     @Volatile var stage = ""
     @Volatile var percent = 0
     @Volatile var task = Task.FLASH
@@ -68,6 +81,8 @@ object FlashState {
         skipVerify = false
         result = null
         ventoyDone = false
+        files = emptyList()
+        copied = null
         failure = null
         done = 0
         total = 0

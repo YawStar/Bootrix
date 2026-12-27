@@ -1,6 +1,7 @@
 #!/bin/bash
 # Host tests for the core engine. Needs: ntfs-3g, kotlinc, nasm, dosfstools, exfatprogs, wimtools, genisoimage, mtools, qemu-system-x86
 set -e
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
 cd "$(dirname "$0")"
 ROOT=$(cd ../.. && pwd)
 W=$(mktemp -d)
@@ -68,6 +69,57 @@ if [ -n "$VENTOY_TGZ" ]; then
 else
   echo "skipped: set VENTOY_TGZ to the official ventoy linux archive"
 fi
+
+echo "== adding files to an exFAT volume that has data"
+cp "$ROOT/tools/test/exdel.py" .
+head -c 5000000 /dev/urandom > "first image.iso"; head -c 1234567 /dev/urandom > "second (x64).iso"
+: > empty.iso; head -c 700 /dev/urandom > "မြန်မာ ဖိုင်.iso"
+# every file must come back byte for byte
+same() { local out="$W/rec" img="$1"; shift; rm -rf "$out"; tsk_recover -a -f exfat "$img" "$out" >/dev/null; for f in "$@"; do cmp "$f" "$out/$f" || { echo "FAIL contents of $f"; exit 1; }; done; }
+ok_fs() { fsck.exfat -n "$1" >fsck.log 2>&1 || { cat fsck.log; echo "FAIL fsck: $2"; exit 1; }; }
+for cluster in 4K 32K 1M; do
+  rm -f x.img; truncate -s 200M x.img; mkfs.exfat -q -c $cluster -L Ventoy x.img >/dev/null
+  [ "$(run exadd x.img 0 "first image.iso" empty.iso)" = "added 2" ]
+  [ "$(run exadd x.img 0 "second (x64).iso" "မြန်မာ ဖိုင်.iso")" = "added 2" ]
+  ok_fs x.img "$cluster"
+  same x.img "first image.iso" "second (x64).iso" "မြန်မာ ဖိုင်.iso"
+  run exlist x.img >list.txt; grep -q "^label Ventoy " list.txt; [ "$(wc -l <list.txt)" = 5 ]
+  run exadd x.img 0 "first image.iso" | grep -q "already on the drive"
+  echo "ok $cluster clusters"
+done
+
+# A cancelled copy leaves no trace.
+before=$(run exlist x.img)
+head -c 9000000 /dev/urandom > cancel.iso
+[ "$(run exadd x.img 3000000 cancel.iso)" = cancelled ]
+ok_fs x.img cancel; [ "$(run exlist x.img)" = "$before" ]
+truncate -s 300M toobig.iso
+run exadd x.img 0 toobig.iso | grep -q "Not enough space"
+ok_fs x.img toobig; [ "$(run exlist x.img)" = "$before" ]
+echo "ok cancel and no space leave the drive unchanged"
+
+# A folder that has to grow, then holes that force a fragmented file.
+rm -f x.img; truncate -s 40M x.img; mkfs.exfat -q -c 4K x.img >/dev/null
+mkdir many; names=()
+for i in $(seq -w 1 120); do head -c 200000 /dev/urandom > "many/a rather long image name number $i.iso"; names+=("many/a rather long image name number $i.iso"); done
+[ "$(run exadd x.img 0 "${names[@]}")" = "added 120" ]
+ok_fs x.img "folder growth"; (cd many && same ../x.img *)
+for i in $(seq -w 1 2 120); do python3 -I exdel.py x.img "a rather long image name number $i.iso"; rm "many/a rather long image name number $i.iso"; done
+ok_fs x.img "after delete"
+free=$(run exlist x.img | head -1 | awk '{print $NF}')
+head -c $((free - 8192)) /dev/urandom > many/fragmented.iso
+[ "$(run exadd x.img 0 many/fragmented.iso)" = "added 1" ]
+ok_fs x.img fragmented; (cd many && same ../x.img *)
+echo "ok folder growth, reused space, fragmented file"
+
+# Our own formatter (what a Ventoy install produces).
+rm -f d.img; truncate -s 8G d.img; run format d.img EXFAT MBR >/dev/null
+size=$(sfdisk -l -o Sectors -q d.img | tail -1 | tr -d ' ')
+dd if=d.img of=x.img bs=512 skip=2048 count=$size conv=sparse status=none
+[ "$(run exadd x.img 0 "first image.iso" "second (x64).iso")" = "added 2" ]
+ok_fs x.img "own format"; same x.img "first image.iso" "second (x64).iso"
+echo "ok volume made by the app"
+rm -rf x.img d.img many rec toobig.iso cancel.iso
 
 echo "== disk tools"
 for scheme in MBR GPT; do
