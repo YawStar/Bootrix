@@ -102,11 +102,12 @@ class MainActivity : Activity() {
     private lateinit var flashCard: LinearLayout
     private lateinit var formatCard: LinearLayout
     private lateinit var isoText: TextView
-    private lateinit var driveText: TextView
+    /** Everything known about the selected drive, one "Name: value" per line. */
+    private var driveInfo = ""
+    private var driveSummary: DriveSummary? = null
+    private var detailsDialog: Dialog? = null
     private lateinit var driveStatus: TextView
     private lateinit var driveBar: LinearLayout
-    private lateinit var detailsButton: Button
-    private var showDetails = false
     private val asked = HashSet<String>()
     private val ejected = HashSet<String>()
     private var wasRunning = false
@@ -176,6 +177,7 @@ class MainActivity : Activity() {
                     driveSizes.keys.retainAll(present)
                     ventoyDrives.keys.retainAll(present)
                     copyDialog?.dismiss()
+                    detailsDialog?.dismiss()
                     warning?.dismiss() // the drive it names may be gone
                 }
                 refreshDevices()
@@ -251,6 +253,7 @@ class MainActivity : Activity() {
         checksum?.dismiss()
         sheet?.dismiss()
         copyDialog?.dismiss()
+        detailsDialog?.dismiss()
         super.onDestroy()
     }
 
@@ -296,6 +299,79 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
+    /** A button with a small picture in front of its words, both centred. */
+    private fun iconButton(s: Int, icon: Int, color: Int, onClick: () -> Unit) = button(s, color, onClick).apply {
+        val picture = getDrawable(icon)!!.mutate()
+        picture.setBounds(0, 0, dp(18), dp(18))
+        picture.setTint(p.on(color))
+        text = SpannableString("   ${getString(s)}").apply {
+            setSpan(CenteredImage(picture), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        setPadding(dp(6), 0, dp(6), 0)
+    }
+
+    /** What is on the drive and what the drive is, in a window of its own. */
+    private fun showDetails() {
+        val device = selectedDevice() ?: return toast(getString(R.string.no_usb))
+        if (detailsDialog?.isShowing == true) return
+        val s = driveSummary
+        val read = driveInfo.contains("\nCapacity: ")
+        val title = when {
+            s?.ventoy != null -> getString(R.string.info_ventoy_title, s.ventoy)
+            read -> getString(R.string.info_plain_title)
+            else -> getString(R.string.info_title)
+        }
+        val size = driveSizes[device.deviceName]?.let { "  ·  ${formatSize(it)}" } ?: ""
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(24), dp(24), 0)
+        }
+        box.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_info)
+            imageTintList = ColorStateList.valueOf(p.accent)
+        }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        box.addView(text(title, 22f, p.text).apply { typeface = Typeface.DEFAULT_BOLD }, spaced(12))
+        box.addView(text("${deviceSpinner.selectedItem}$size", 14f, p.accent), spaced(2))
+        // Why a drive is not read yet, or what can be done with what is on it.
+        val about = when {
+            s?.ventoy != null -> getString(R.string.info_ventoy_text)
+            read -> getString(R.string.info_plain_text)
+            else -> driveStatus.text.toString()
+        }
+        box.addView(text(about, 14f, p.text), spaced(8))
+
+        val table = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(p.bg, 12)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        driveInfo.lines().filter { it.isNotBlank() }.forEach { line ->
+            val cut = line.indexOf(": ")
+            if (cut < 0 || line[0].isDigit() || line[0] == ' ') {
+                table.addView(text(line.trim(), 13f, p.text).apply { setTextIsSelectable(true) })
+            } else {
+                val pair = LinearLayout(this)
+                pair.addView(text(line.substring(0, cut), 13f, p.muted), LinearLayout.LayoutParams(0, -2, 2f))
+                pair.addView(text(line.substring(cut + 2), 13f, p.text).apply { setTextIsSelectable(true) },
+                    LinearLayout.LayoutParams(0, -2, 3f).apply { leftMargin = dp(10) })
+                table.addView(pair)
+            }
+        }
+        if (table.childCount > 0) box.addView(table, spaced(14))
+        box.addView(text(getString(R.string.info_read_only), 12f, p.muted), spaced(12))
+
+        detailsDialog = AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(R.string.got_it, null)
+            .setNeutralButton(R.string.copy_info) { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Drive details", driveInfo))
+                toast(getString(R.string.info_copied))
+            }
+            .showThemed()
+    }
+
     private fun adapter(items: List<String>) = object :
         ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, items) {
         private fun paint(v: View) = v.apply { (this as TextView).setTextColor(p.text) }
@@ -330,11 +406,6 @@ class MainActivity : Activity() {
             addState(intArrayOf(), rounded(p.card, 14))
         }
         setPadding(dp(16), dp(12), dp(16), dp(12))
-    }
-
-    private fun updateDetails() {
-        driveText.visibility = if (showDetails) View.VISIBLE else View.GONE
-        detailsButton.text = getString(R.string.details) + if (showDetails) " ▴" else " ▾"
     }
 
     /** The line and bar at the top of the drive card. */
@@ -408,16 +479,13 @@ class MainActivity : Activity() {
         }
         usbCard.addView(driveBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         val row = LinearLayout(this)
-        detailsButton = button(R.string.details, p.button) { showDetails = !showDetails; updateDetails() }
-        row.addView(detailsButton, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(button(R.string.refresh, p.button) { asked.clear(); refreshDevices() },
+        row.addView(iconButton(R.string.details, R.drawable.ic_info, p.button) { showDetails() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(iconButton(R.string.refresh, R.drawable.ic_refresh, p.button) { asked.clear(); refreshDevices() },
             LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
-        row.addView(button(R.string.eject, p.primary) { eject() },
+        row.addView(iconButton(R.string.eject, R.drawable.ic_eject, p.primary) { eject() },
             LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         usbCard.addView(row, spaced(6))
-        driveText = text("", 13f, p.muted).apply { setTextIsSelectable(true) }
-        usbCard.addView(driveText)
-        updateDetails()
         deviceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, v: View?, position: Int, id: Long) = showDriveInfo()
             override fun onNothingSelected(p: AdapterView<*>?) {}
@@ -1041,16 +1109,17 @@ class MainActivity : Activity() {
     private fun showDriveInfo() {
         applyState()
         val device = selectedDevice()
-        if (device == null) { driveText.text = ""; setSummary(""); return }
+        if (device == null) { driveInfo = ""; driveSummary = null; setSummary(""); return }
         if (FlashState.running) return
         val name = device.deviceName
-        if (name in ejected) { driveText.text = ""; setSummary(getString(R.string.ejected), color = p.accent); return }
+        if (name in ejected) { driveInfo = ""; driveSummary = null; setSummary(getString(R.string.ejected), color = p.accent); return }
 
         val basic = StringBuilder()
         basic.append("Maker: ${device.manufacturerName ?: "-"}\nProduct: ${device.productName ?: "-"}\n")
         basic.append("ID: %04X:%04X".format(device.vendorId, device.productId))
         if (!usb.hasPermission(device)) {
-            driveText.text = basic
+            driveInfo = basic.toString()
+            driveSummary = null
             setSummary(getString(R.string.need_permission), color = p.warn)
             if (asked.add(name)) requestUsb(device, ACTION_INFO_PERMISSION)
             return
@@ -1060,7 +1129,8 @@ class MainActivity : Activity() {
         } catch (e: SecurityException) {
             // Not readable on this Android version.
         }
-        driveText.text = basic
+        driveInfo = basic.toString()
+        driveSummary = null
         setSummary(getString(R.string.reading_drive))
         Thread {
             val result = runCatching {
@@ -1098,11 +1168,12 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (selectedDevice()?.deviceName != name || name in ejected) return@runOnUiThread
                 result.onSuccess { (details, bytes, summary) ->
-                    driveText.text = "$basic\n$details"
+                    driveInfo = "$basic\n$details"
+                    driveSummary = summary
                     showSummary(bytes, summary)
                     applyState()
                 }.onFailure {
-                    driveText.text = basic
+                    driveInfo = basic.toString()
                     setSummary(it.message ?: "Cannot read the drive", color = p.danger)
                 }
             }
@@ -1123,7 +1194,8 @@ class MainActivity : Activity() {
                     ejected.add(device.deviceName)
                     ventoyDrives.remove(device.deviceName)
                     applyState()
-                    driveText.text = ""
+                    driveInfo = ""
+                    driveSummary = null
                     setSummary(getString(R.string.ejected), color = p.accent)
                     toast(getString(R.string.ejected))
                 }.onFailure { setSummary(getString(R.string.failed, it.message), color = p.danger) }

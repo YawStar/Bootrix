@@ -202,4 +202,13 @@
     <plurals name="images_copied">
         <item quantity="other">image %1$d ခု USB drive ထဲ ကူးပြီးပါပြီ။</item>
     </plurals>
+    <string name="info_title">Drive အသေးစိတ်</string>
+    <string name="info_ventoy_title">Ventoy %1$s drive</string>
+    <string name="info_plain_title">Multiboot drive မဟုတ်သေးပါ</string>
+    <string name="info_ventoy_text">Ventoy အပိုင်းကနေ ISO ဖိုင်တွေ ထည့်ပါ။ PC ကို ဒီ drive နဲ့ boot လုပ်ရင် menu ထဲက တစ်ခုကို ရွေးနိုင်ပါတယ်။</string>
+    <string name="info_plain_text">Ventoy layout မတွေ့လို့ သာမန် USB drive ဖြစ်ပါတယ်။ Ventoy ထည့်ရင် အထဲက အားလုံး ပျက်ပါမယ်။ သင် အတည်မပြုမချင်း ဖိုင်တွေကို မထိပါဘူး။</string>
+    <string name="info_read_only">ဖတ်ရုံသာ ဖြစ်ပြီး drive ထဲကို ဘာမှ မရေးပါ။</string>
+    <string name="got_it">ရပါပြီ</string>
+    <string name="copy_info">Copy</string>
+    <string name="info_copied">Drive အသေးစိတ် ကူးယူပြီးပါပြီ</string>
 </resources>

@@ -204,4 +204,13 @@
         <item quantity="one">%1$d image was copied to the USB drive.</item>
         <item quantity="other">%1$d images were copied to the USB drive.</item>
     </plurals>
+    <string name="info_title">Drive details</string>
+    <string name="info_ventoy_title">Ventoy %1$s drive</string>
+    <string name="info_plain_title">Not a multiboot drive yet</string>
+    <string name="info_ventoy_text">Add ISO files from the Ventoy section, then pick one from the menu when a PC starts from this drive.</string>
+    <string name="info_plain_text">No Ventoy layout was found, so this is an ordinary USB drive. Installing Ventoy erases everything on it. Your files are not touched until you confirm.</string>
+    <string name="info_read_only">Reading only: nothing is written to the drive.</string>
+    <string name="got_it">Got it</string>
+    <string name="copy_info">Copy</string>
+    <string name="info_copied">Drive details copied</string>
 </resources>
