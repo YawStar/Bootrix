@@ -157,6 +157,22 @@ fun main(a: Array<String>) {
                 dev.close()
             }
         }
+        "exdelete" -> {
+            // exdelete <exFAT image> <name>
+            val dev = FileDev(a[1])
+            try {
+                ExFatEditor(dev, Partition(0, dev.blockCount)).delete(a[2])
+                dev.flush()
+                println("deleted")
+            } catch (e: BootrixException) {
+                println(e.message)
+            }
+        }
+        "exhash" -> {
+            // exhash <exFAT image> <name>: the SHA-256 of the file as it lies on the volume
+            val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))
+            println(Checksums.compute(volume.open(a[2])) { true }!!.getValue("SHA-256"))
+        }
         "exlist" -> {
             val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))
             println("label ${volume.label} free ${volume.freeBytes}")

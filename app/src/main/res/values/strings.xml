@@ -266,4 +266,11 @@
     <string name="vtoy_retry">Could not download from %1$s. Trying %2$s…</string>
     <string name="err_download_title">Cannot download Ventoy</string>
     <string name="err_download">GitHub and SourceForge could not be reached. Check the internet connection, turn on a VPN and try again. You can also choose a downloaded file in Settings → Ventoy.</string>
+    <string name="checksum_short">Checksum</string>
+    <string name="delete">Delete</string>
+    <string name="delete_title">Delete this image?</string>
+    <string name="delete_message">%1$s\n\nThis permanently removes it from the drive and frees %2$s. This cannot be undone.</string>
+    <string name="deleting">Deleting… keep the drive still</string>
+    <string name="deleted">%1$s was deleted</string>
+    <string name="delete_failed">Could not delete: %1$s</string>
 </resources>

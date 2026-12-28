@@ -264,4 +264,11 @@
     <string name="vtoy_retry">%1$s မှ download မရပါ။ %2$s မှ ထပ်ကြိုးစားနေပါသည်…</string>
     <string name="err_download_title">Ventoy download မရပါ</string>
     <string name="err_download">GitHub နှင့် SourceForge နှစ်ခုလုံးမှ မရပါ။ Internet စစ်ပြီး VPN ဖွင့်၍ ထပ်စမ်းပါ။ Download ပြီးသား ဖိုင်ကို Settings → Ventoy တွင် ရွေးနိုင်ပါသည်။</string>
+    <string name="checksum_short">Checksum</string>
+    <string name="delete">ဖျက်မည်</string>
+    <string name="delete_title">ဤ ISO ကို ဖျက်မလား</string>
+    <string name="delete_message">%1$s\n\nDrive ထဲမှ အပြီးဖျက်ပြီး %2$s နေရာ ပြန်ရပါမည်။ ပြန်ယူ၍ မရပါ။</string>
+    <string name="deleting">ဖျက်နေသည်… drive ကို မလှုပ်ပါနှင့်</string>
+    <string name="deleted">%1$s ကို ဖျက်ပြီးပါပြီ</string>
+    <string name="delete_failed">ဖျက်၍ မရပါ: %1$s</string>
 </resources>

@@ -22,21 +22,23 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.yawstar.bootrix.core.Checksums
+import com.yawstar.bootrix.core.RandomSource
 import com.yawstar.bootrix.core.formatSize
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * The card under the ISO: hashes the file with a progress bar that can be
- * stopped, then lists the values to copy or to compare with the maker's.
- * [onClosed] is called when the card goes away.
+ * A card that hashes a file with a progress bar that can be stopped, then lists
+ * the values to copy or to compare with the maker's. [onChanged] is called when
+ * the reading ends or the card goes away.
  */
 class ChecksumCard(
     private val activity: Activity,
     private val p: Palette,
-    private val onClosed: () -> Unit
+    private val onChanged: () -> Unit
 ) : LinearLayout(activity) {
     /** Set while a file is being read; setting it to true ends that run. */
     private var stop: AtomicBoolean? = null
+    private var file: String? = null
 
     val showing get() = visibility == View.VISIBLE
     val computing get() = stop != null
@@ -50,11 +52,21 @@ class ChecksumCard(
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    fun start(uri: Uri) {
+    fun start(uri: Uri) = start(null) { _, hash -> UriSource.open(activity, uri).use { hash(it) } }
+
+    /**
+     * [read] opens the file, gives it to hash and closes it again; it runs on its own
+     * thread. [file] is named on the card when it is not obvious which one is read.
+     */
+    fun start(
+        file: String?,
+        read: (stopped: () -> Boolean, hash: (RandomSource) -> Map<String, String>?) -> Map<String, String>?
+    ) {
         clear()
         val cancel = AtomicBoolean(false)
         stop = cancel
         visibility = View.VISIBLE
+        this.file = file
         header(R.string.checksum_reading, R.string.checksum_stop)
         val bar = SlimProgressBar(activity, p)
         bar.setRunning(true)
@@ -64,7 +76,7 @@ class ChecksumCard(
 
         Thread {
             val result = runCatching {
-                UriSource.open(activity, uri).use { src ->
+                read({ cancel.get() }) { src ->
                     var shown = 0L
                     Checksums.compute(src) { pos ->
                         val now = SystemClock.uptimeMillis()
@@ -90,6 +102,7 @@ class ChecksumCard(
                 stop = null
                 result.onSuccess { found -> if (found != null) showValues(found) }
                     .onFailure { showError(it.message ?: it.toString()) }
+                onChanged()
             }
         }.start()
     }
@@ -104,7 +117,7 @@ class ChecksumCard(
 
     private fun close() {
         clear()
-        onClosed()
+        onChanged()
     }
 
     private fun showValues(hashes: Map<String, String>) {
@@ -181,6 +194,7 @@ class ChecksumCard(
             LayoutParams(dp(44), dp(44))
         )
         addView(row)
+        file?.let { addView(label(it, 12f, p.muted)) }
     }
 
     private fun label(s: CharSequence, size: Float, color: Int) = TextView(activity).apply {

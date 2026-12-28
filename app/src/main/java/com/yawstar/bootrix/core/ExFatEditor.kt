@@ -48,6 +48,7 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
     private val bitmapClusters: List<Int>
     private val upcase = CharArray(65536) { it.toChar() }
     private val rootClusters = ArrayList<Int>()
+    private val upcaseClusters: List<Int>
     private var root: ByteArray
     /** Bit per cluster: taken according to the bitmap or to any file. */
     private val used: BooleanArray
@@ -121,7 +122,8 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
         if (bitmapClusters.size < clustersFor(bitmapSize)) throw damaged("the allocation bitmap is cut short")
         bitmap = load(bitmapClusters)
 
-        val up = load(chain(upFirst, false, clustersFor(upSize)))
+        upcaseClusters = chain(upFirst, false, clustersFor(upSize))
+        val up = load(upcaseClusters)
         var i = 0
         var o = 0
         while (o + 1 < upSize && i < 65536) {
@@ -140,7 +142,7 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
     }
 
     private fun damaged(why: String) =
-        BootrixException("Cannot add files safely: $why. Check the drive on a PC first")
+        BootrixException("Cannot change the drive safely: $why. Check the drive on a PC first")
 
     private fun clustersFor(bytes: Long) = (bytes + clusterBytes - 1) / clusterBytes
 
@@ -173,7 +175,7 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
     }
 
     /** Marks the clusters of every file below [dir]; fills [list] with its direct children. */
-    private fun walk(dir: ByteArray, list: MutableList<ExFatEntry>?, depth: Int) {
+    private fun walk(dir: ByteArray, list: MutableList<ExFatEntry>?, depth: Int, mark: BooleanArray = used) {
         if (depth > 32) throw damaged("folders are nested too deeply")
         forEntries(dir) { at ->
             if (dir.u8(at) != 0x85) return@forEntries
@@ -188,7 +190,7 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
             var clusters: List<Int> = emptyList()
             if (first >= 2 && size > 0) {
                 clusters = chain(first, contiguous, clustersFor(size))
-                clusters.forEach { used[it] = true }
+                clusters.forEach { mark[it] = true }
             }
             if (list != null) {
                 val name = StringBuilder()
@@ -199,7 +201,7 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
                 }
                 list.add(ExFatEntry(name.toString(), size, isDir))
             }
-            if (isDir && clusters.isNotEmpty()) walk(load(clusters), null, depth + 1)
+            if (isDir && clusters.isNotEmpty()) walk(load(clusters), null, depth + 1, mark)
         }
     }
 
@@ -213,6 +215,141 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
     private fun upper(s: String) = String(CharArray(s.length) { upcase[s[it].code] })
 
     fun exists(name: String): Boolean = upper(name).let { u -> files.any { upper(it.name) == u } }
+
+    /** A file of the root folder as it lies on the volume. [at] is its place in the folder. */
+    private class Found(val at: Int, val records: Int, val size: Long, val valid: Long,
+        val clusters: List<Int>, val contiguous: Boolean)
+
+    private fun find(name: String): Found {
+        val wanted = upper(name)
+        forEntries(root) { at ->
+            if (root.u8(at) != 0x85 || root.le16(at + 4) and 0x10 != 0) return@forEntries
+            val extra = root.u8(at + 1)
+            val s = at + 32
+            if (extra < 2 || at + (extra + 1) * 32 > root.size || root.u8(s) != 0xC0) return@forEntries
+            val own = StringBuilder()
+            for (i in 0 until root.u8(s + 3)) {
+                val e = at + 64 + i / 15 * 32
+                if (e + 32 > at + (extra + 1) * 32) break
+                own.append(root.le16(e + 2 + i % 15 * 2).toChar())
+            }
+            if (upper(own.toString()) != wanted) return@forEntries
+            val first = root.le32(s + 20).toInt()
+            val size = root.le64(s + 24)
+            val contiguous = root.u8(s + 1) and 2 != 0
+            val clusters = if (first >= 2 && size > 0) chain(first, contiguous, clustersFor(size)) else emptyList()
+            if (clusters.size < clustersFor(size)) throw damaged("the file $name is cut short")
+            return Found(at, extra + 1, size, root.le64(s + 8), clusters, contiguous)
+        }
+        throw BootrixException("The file is not on the drive: $name")
+    }
+
+    /** The content of a file in the root folder, for reading. */
+    fun open(name: String): RandomSource {
+        val file = find(name)
+        val runs = runs(file.clusters)
+        return object : RandomSource {
+            override val size = file.size
+            private val sector = ByteArray(1 shl 16)
+
+            override fun read(pos: Long, buf: ByteArray, off: Int, len: Int) {
+                if (pos < 0 || pos + len > size) throw BootrixException("Read past the end of $name")
+                var at = pos
+                var out = off
+                var left = len
+                var start = 0L
+                for ((first, length) in runs) {
+                    val end = start + length * clusterBytes
+                    while (left > 0 && at < end) {
+                        val inRun = at - start
+                        val skip = (inRun % 512).toInt()
+                        val n = minOf(left.toLong(), end - at, (sector.size - skip).toLong()).toInt()
+                        dev.read(lba(first) + inRun / 512, sector, 0, (skip + n + 511) / 512)
+                        System.arraycopy(sector, skip, buf, out, n)
+                        at += n
+                        out += n
+                        left -= n
+                    }
+                    if (left == 0) break
+                    start = end
+                }
+                // Past the valid length a file reads as zeros, whatever the clusters hold.
+                if (pos + len > file.valid) {
+                    val from = (maxOf(file.valid, pos) - pos).toInt()
+                    buf.fill(0, off + from, off + len)
+                }
+            }
+        }
+    }
+
+    /**
+     * Removes a file from the root folder and frees its space. The name goes first:
+     * if the drive is pulled half way, space may be lost until a PC checks it, but
+     * no other file is touched.
+     */
+    fun delete(name: String) {
+        val file = find(name)
+        for (i in 0 until file.records) {
+            val e = file.at + i * 32
+            root.put8(e, root.u8(e) and 0x7F)
+        }
+        // Clusters that something else also claims (a damaged volume) are left alone.
+        val others = BooleanArray(count + 2)
+        (rootClusters + bitmapClusters + upcaseClusters).forEach { others[it] = true }
+        walk(root, null, 0, others)
+
+        val wasDirty = boot.u8(106) and 2 != 0
+        setDirty(true)
+        val perCluster = clusterBytes.toInt()
+        for (s in file.at / 512..(file.at + file.records * 32 - 1) / 512) {
+            dev.write(lba(rootClusters[s * 512 / perCluster]) + s % spc, root, s * 512, 1)
+        }
+        dev.flush()
+
+        val fatSectors = sortedSetOf<Int>()
+        val bitmapSectors = sortedSetOf<Int>()
+        for (c in file.clusters) {
+            if (others[c]) continue
+            used[c] = false
+            val i = (c - 2) / 8
+            bitmap[i] = (bitmap[i].toInt() and (1 shl ((c - 2) % 8)).inv()).toByte()
+            bitmapSectors.add(i / 512)
+            if (!file.contiguous) {
+                fat[c] = 0
+                fatSectors.add(c / 128)
+            }
+        }
+        writeFat(fatSectors)
+        writeBitmap(bitmapSectors)
+        writePercent()
+        setDirty(wasDirty)
+        val gone = upper(name)
+        files.removeAll { !it.isDir && upper(it.name) == gone }
+    }
+
+    private fun writeFat(sectors: Collection<Int>) {
+        val sector = ByteArray(512)
+        for (s in sectors) {
+            // Read first: entries of this sector beyond the volume must stay as they are.
+            dev.read(fatAt + s, sector, 0, 1)
+            for (j in 0 until 128) {
+                val c = s * 128 + j
+                if (c < fat.size) sector.put32(j * 4, fat[c].toLong() and 0xFFFFFFFFL)
+            }
+            dev.write(fatAt + s, sector, 0, 1)
+        }
+    }
+
+    private fun writeBitmap(sectors: Collection<Int>) {
+        for (s in sectors) dev.write(lba(bitmapClusters[s / spc]) + s % spc, bitmap, s * 512, 1)
+    }
+
+    /** The "percent in use" byte of the boot sector; written out by the next [setDirty]. */
+    private fun writePercent() {
+        var total = 0L
+        for (c in 2 until count + 2) if (used[c]) total++
+        boot.put8(112, (total * 100 / count).toInt())
+    }
 
     /**
      * Writes [src] as [name] in the root folder. A cancel or an error leaves the
@@ -380,20 +517,8 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
             val c = extraDir[i]
             dev.write(lba(c), root, (before + i * clusterBytes).toInt(), spc)
         }
-        val sector = ByteArray(512)
-        for (s in fatSectors) {
-            // Read first: entries of this sector beyond the volume must stay as they are.
-            dev.read(fatAt + s, sector, 0, 1)
-            for (j in 0 until 128) {
-                val c = s * 128 + j
-                if (c < fat.size) sector.put32(j * 4, fat[c].toLong() and 0xFFFFFFFFL)
-            }
-            dev.write(fatAt + s, sector, 0, 1)
-        }
-        for (s in bitmapSectors) {
-            val c = bitmapClusters[s / spc]
-            dev.write(lba(c) + s % spc, bitmap, s * 512, 1)
-        }
+        writeFat(fatSectors)
+        writeBitmap(bitmapSectors)
         dev.flush()
 
         val perCluster = clusterBytes.toInt()
@@ -401,9 +526,7 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
             val c = rootClusters[s * 512 / perCluster]
             dev.write(lba(c) + s % spc, root, s * 512, 1)
         }
-        var total = 0L
-        for (c in 2 until count + 2) if (used[c]) total++
-        boot.put8(112, (total * 100 / count).toInt())
+        writePercent()
         dev.flush()
     }
 

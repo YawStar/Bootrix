@@ -63,6 +63,7 @@ import com.yawstar.bootrix.core.IsoDetails
 import com.yawstar.bootrix.core.formatSize
 import com.yawstar.bootrix.core.ErrorKind
 import com.yawstar.bootrix.core.BootrixException
+import com.yawstar.bootrix.core.BlockDevice
 import com.yawstar.bootrix.core.ExFatEditor
 import com.yawstar.bootrix.core.ExFatEntry
 import com.yawstar.bootrix.core.Partition
@@ -181,6 +182,15 @@ class MainActivity : Activity() {
     private val idFormat = View.generateViewId()
     private val idVentoy = View.generateViewId()
     private lateinit var ventoyCard: LinearLayout
+    private lateinit var usbBox: LinearLayout
+    private lateinit var imageList: LinearLayout
+    private lateinit var imageCard: ChecksumCard
+    /** The buttons of the images on a Ventoy drive; off while the drive is in use. */
+    private val imageButtons = ArrayList<View>()
+    private var shownImages: VentoyContent? = null
+    /** Drive and file that [imageCard] belongs to. */
+    private var checkedImage: Pair<String, String>? = null
+    private var deleting = false
     private lateinit var ventoyHeading: TextView
     private lateinit var ventoyIntro: TextView
     private lateinit var detailsButton: Button
@@ -284,6 +294,7 @@ class MainActivity : Activity() {
         unregisterReceiver(receiver)
         warning?.dismiss()
         checksumCard.clear()
+        imageCard.clear()
         sheet?.dismiss()
         copyDialog?.dismiss()
         detailsDialog?.dismiss()
@@ -608,6 +619,7 @@ class MainActivity : Activity() {
         root.addView(tools)
 
         val usbCard = card(root, R.string.usb_drive, 1)
+        usbBox = usbCard
         deviceSpinner = spinner(emptyList())
         usbCard.addView(deviceSpinner)
         driveStatus = text("", 14f, p.text)
@@ -681,6 +693,9 @@ class MainActivity : Activity() {
         ventoyContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         ventoyList = text("", 13f, p.text)
         ventoyContent.addView(ventoyList, spaced(8))
+        imageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ventoyContent.addView(imageList)
+        imageCard = ChecksumCard(this, p) { applyState() }
         addButton = iconButton(R.string.add_isos, R.drawable.ic_add_circle, p.primary) { pickFiles() }
         ventoyContent.addView(addButton, spaced(8))
         ventoyContent.addView(text(getString(R.string.ventoy_again), 12f, p.muted), spaced(6))
@@ -1061,14 +1076,138 @@ class MainActivity : Activity() {
         // A drive is only "managed" once it has Ventoy; before that the step is installing it.
         ventoyHeading.setText(if (content == null) R.string.install_ventoy else R.string.iso_files)
         ventoyIntro.visibility = if (content == null) View.VISIBLE else View.GONE
-        if (content == null) return
+        if (content == null) return closeImageCard() // ejected or pulled out
         // A volume that cannot be read safely is explained instead of offered.
         addButton.visibility = if (content.problem == null) View.VISIBLE else View.GONE
-        content.problem?.let { ventoyList.text = it; return }
+        val device = selectedDevice()!!.deviceName
+        if (checkedImage?.let { (d, f) -> d != device || !content.has(f) } == true) closeImageCard()
+        content.problem?.let { ventoyList.text = it; showImages(null, emptyList()); return }
         val images = content.files.filter { f -> !f.isDir && BOOTABLE.any { f.name.lowercase().endsWith(it) } }
-        val lines = if (images.isEmpty()) getString(R.string.no_images)
-        else images.joinToString("\n") { "•  ${it.name}  (${formatSize(it.size)})" }
-        ventoyList.text = getString(R.string.on_drive, formatSize(content.free)) + "\n" + lines
+        ventoyList.text = getString(R.string.on_drive, formatSize(content.free)) +
+            if (images.isEmpty()) "\n" + getString(R.string.no_images) else ""
+        showImages(content, images)
+    }
+
+    private fun closeImageCard() {
+        imageCard.clear()
+        checkedImage = null
+    }
+
+    /** One row per image, with its checksum card right below the one it belongs to. */
+    private fun showImages(content: VentoyContent?, images: List<ExFatEntry>) {
+        if (content != null && content === shownImages) return
+        shownImages = content
+        imageList.removeAllViews()
+        imageButtons.clear()
+        images.forEach { image ->
+            val row = LinearLayout(this).apply { setPadding(0, dp(8), 0, 0) }
+            val logo = OsName.of(image.name)?.let { OS_LOGOS[it] }
+            row.addView(ImageView(this).apply {
+                setImageResource(logo ?: R.drawable.ic_disc)
+                if (logo == null) imageTintList = ColorStateList.valueOf(p.muted)
+                else {
+                    background = rounded(Color.parseColor("#F1F5F9"), 8)
+                    setPadding(dp(3), dp(3), dp(3), dp(3))
+                }
+            }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(12); topMargin = dp(4) })
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            column.addView(text(image.name, 14f, p.text))
+            column.addView(text(formatSize(image.size), 12f, p.muted))
+            val check = iconButton(R.string.checksum_short, R.drawable.ic_fingerprint, p.button) { checkImage(image) }
+            check.textSize = 13f
+            check.setPadding(dp(14), 0, dp(14), 0)
+            column.addView(check, LinearLayout.LayoutParams(-2, dp(40)))
+            row.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+            val remove = headerButton(R.drawable.ic_delete, R.string.delete) { confirmDelete(image) }.apply {
+                imageTintList = ColorStateList.valueOf(p.danger)
+                background = pressable(rounded(Color.TRANSPARENT, 24))
+            }
+            row.addView(remove, LinearLayout.LayoutParams(dp(48), dp(48)))
+            imageList.addView(row)
+            imageButtons.add(check)
+            imageButtons.add(remove)
+            if (checkedImage?.second == image.name) placeImageCard(image.name)
+        }
+    }
+
+    private fun placeImageCard(name: String) {
+        (imageCard.parent as? ViewGroup)?.removeView(imageCard)
+        // The row of the file, or the end of the list while that row is being built.
+        val rows = shownImages?.files?.filter { f -> !f.isDir && BOOTABLE.any { f.name.lowercase().endsWith(it) } }
+        val index = rows?.indexOfFirst { it.name == name } ?: -1
+        val at = if (index < 0) imageList.childCount else minOf(index + 1, imageList.childCount)
+        imageList.addView(imageCard, at, spaced(6))
+    }
+
+    /** Hashes an image where it lies on the drive. */
+    private fun checkImage(image: ExFatEntry) {
+        val device = selectedDevice() ?: return
+        if (FlashState.running || deleting) return
+        closeImageCard()
+        checkedImage = device.deviceName to image.name
+        placeImageCard(image.name)
+        imageCard.start(image.name) { stopped, hash ->
+            synchronized(FlashState.usbLock) {
+                UsbBlockDevice.open(usb, device).use { dev ->
+                    dev.shouldAbort = stopped
+                    hash(ventoyVolume(dev).open(image.name))
+                }
+            }
+        }
+        applyState()
+    }
+
+    /** The data partition of a drive that has Ventoy. */
+    private fun ventoyVolume(dev: BlockDevice): ExFatEditor {
+        val parts = ArrayList<Pair<Long, Long>>()
+        DriveDetails.describe(dev, parts)
+        if (DriveDetails.summary(dev, parts)?.ventoy == null) throw BootrixException("This drive has no Ventoy on it")
+        return ExFatEditor(dev, Partition(parts[0].first, parts[0].second))
+    }
+
+    private fun confirmDelete(image: ExFatEntry) {
+        val device = selectedDevice() ?: return
+        if (FlashState.running || deleting || copyDialog?.isShowing == true) return
+        copyDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.delete_title)
+            .setMessage(getString(R.string.delete_message, image.name, formatSize(image.size)))
+            .setPositiveButton(R.string.delete) { _, _ -> delete(device, image) }
+            .setNegativeButton(R.string.cancel, null)
+            .showThemed()
+        (copyDialog as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.danger)
+    }
+
+    private fun delete(device: UsbDevice, image: ExFatEntry) {
+        if (FlashState.running || deleting) return
+        if (checkedImage?.second == image.name) closeImageCard()
+        deleting = true
+        applyState()
+        toast(getString(R.string.deleting))
+        Thread {
+            val result = runCatching {
+                synchronized(FlashState.usbLock) {
+                    UsbBlockDevice.open(usb, device).use { dev ->
+                        val volume = ventoyVolume(dev)
+                        // Another drive or another file under this name is not what was asked for.
+                        if (volume.entries.none { it.name == image.name && it.size == image.size && !it.isDir })
+                            throw BootrixException("The file is not on the drive: ${image.name}")
+                        volume.delete(image.name)
+                        dev.flush()
+                        VentoyContent(volume.entries.toList(), volume.freeBytes)
+                    }
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                deleting = false
+                result.onSuccess {
+                    ventoyDrives[device.deviceName] = it
+                    toast(getString(R.string.deleted, image.name))
+                }.onFailure { toast(getString(R.string.delete_failed, it.message ?: it.javaClass.simpleName)) }
+                applyState()
+                showDriveInfo() // the free space on the drive card has changed
+            }
+        }.start()
     }
 
     private fun pickFiles() {
@@ -1187,6 +1326,14 @@ class MainActivity : Activity() {
         enable(ventoyCard, !running && ready)
         enable(optionsCard, !running && ready && (!flash || haveIso))
         enable(start, running || (ready && (!flash || haveIso)))
+        // While an image is read or deleted, only stopping it is possible.
+        val busy = !running && (deleting || imageCard.computing)
+        imageCard.keepScreenOn = busy
+        imageButtons.forEach { enable(it, !running && !busy) }
+        if (busy) {
+            listOf<View>(usbBox, modeStep, optionsCard, addButton, start).forEach { enable(it, false) }
+            setEnabledDeep(imageCard, true)
+        }
         stepHint.text = when {
             running -> ""
             !ready -> getString(R.string.step_usb)

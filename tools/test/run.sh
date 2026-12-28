@@ -116,6 +116,20 @@ head -c $((free - 8192)) /dev/urandom > many/fragmented.iso
 ok_fs x.img fragmented; (cd many && same ../x.img *)
 echo "ok folder growth, reused space, fragmented file"
 
+# Reading and deleting from the app: a fragmented file, a contiguous one, and the space comes back.
+sum() { sha256sum "$1" | cut -d' ' -f1; }
+[ "$(run exhash x.img fragmented.iso)" = "$(sum many/fragmented.iso)" ]
+keep="a rather long image name number 002.iso"
+[ "$(run exhash x.img "$keep")" = "$(sum "many/$keep")" ]
+before_free=$(run exlist x.img | head -1 | awk '{print $NF}')
+[ "$(run exdelete x.img FRAGMENTED.iso)" = deleted ]; rm many/fragmented.iso
+ok_fs x.img "app delete, fragmented"
+[ "$(run exdelete x.img "a rather long image name number 004.iso")" = deleted ]; rm "many/a rather long image name number 004.iso"
+ok_fs x.img "app delete, contiguous"; (cd many && same ../x.img *)
+[ "$(run exlist x.img | head -1 | awk '{print $NF}')" -gt "$before_free" ]
+run exdelete x.img fragmented.iso | grep -q "not on the drive"
+echo "ok read and delete"
+
 # Our own formatter (what a Ventoy install produces).
 rm -f d.img; truncate -s 8G d.img; run format d.img EXFAT MBR >/dev/null
 size=$(sfdisk -l -o Sectors -q d.img | tail -1 | tr -d ' ')
