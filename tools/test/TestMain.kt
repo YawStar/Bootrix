@@ -102,6 +102,37 @@ fun main(a: Array<String>) {
             try { "junk".byteInputStream().use { Backup.manifest(it) }; println("accepted") }
             catch (e: BootrixException) { println("refused") }
         }
+        "queue" -> {
+            // queue <exFAT image> <first> <skipped half way> <added meanwhile> <skipped while checked> <skipped while waiting>
+            class Item(val file: java.io.File) : QueueItem(file.name, file.length())
+            class Source(f: java.io.File) : RandomSource, java.io.Closeable {
+                private val raf = java.io.RandomAccessFile(f, "r")
+                override val size = raf.length()
+                override fun read(pos: Long, buf: ByteArray, off: Int, len: Int) { raf.seek(pos); raf.readFully(buf, off, len) }
+                override fun close() = raf.close()
+            }
+            val items = a.drop(2).map { Item(java.io.File(it)) }
+            val (first, half, late, checked, never) = items
+            val queue = CopyQueue(listOf(first, half, checked, never))
+            queue.skip(never)
+            var current: Item? = null
+            var added = false
+            val progress = object : Progress {
+                override fun update(stage: String, done: Long, total: Long) {
+                    val c = current ?: return
+                    if (c === first && !added) { added = true; check(queue.add(listOf(late))) }
+                    if (c === half && stage == "Copying" && done > total / 2) queue.skip(half)
+                    if (c === checked && stage == "Verifying") queue.skip(checked)
+                }
+                override fun log(message: String) = println(message)
+                override fun isCancelled() = false
+            }
+            val dev = FileDev(a[1])
+            val volume = ExFatEditor(dev, Partition(0, java.io.File(a[1]).length() / 512))
+            queue.copy(volume, dev, true, progress, { Source(it.file) }) { current = it }
+            check(!queue.add(listOf(first))) { "a finished queue must refuse files" }
+            queue.items.forEach { println("${it.name} ${it.state} unchecked=${it.unchecked}") }
+        }
         "exadd" -> {
             // exadd <exFAT image> <cancel after bytes, or 0> <file>...
             val dev = AsyncBlockDevice(FileDev(a[1]))

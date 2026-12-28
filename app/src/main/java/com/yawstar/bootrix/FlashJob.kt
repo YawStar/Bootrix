@@ -4,20 +4,19 @@ import android.hardware.usb.UsbDevice
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import com.yawstar.bootrix.core.CopyQueue
 import com.yawstar.bootrix.core.ErrorKind
 import com.yawstar.bootrix.core.FlashOptions
 import com.yawstar.bootrix.core.PartitionSpec
+import com.yawstar.bootrix.core.QueueItem
 
 enum class Task { FLASH, FORMAT, CLEAN, SCAN, CAPACITY, VENTOY, ADD_ISO }
 
-/** A file chosen to be copied to a Ventoy drive, and how far its copy has got. */
-class CopyItem(val uri: Uri, val name: String, val size: Long) {
-    enum class State { WAITING, COPYING, VERIFYING, COPIED, ALREADY_THERE }
-    @Volatile var state = State.WAITING
-}
+/** A file chosen to be copied to a Ventoy drive. */
+class CopyItem(val uri: Uri, name: String, size: Long) : QueueItem(name, size)
 
 /** A finished copy that the user has not been told about yet. */
-class CopyResult(val count: Int, val already: Int, val verifySkipped: Boolean)
+class CopyResult(val count: Int, val already: Int, val verifySkipped: Boolean, val left: List<String>)
 
 /** What the user asked for. */
 class FlashJob(
@@ -47,7 +46,8 @@ object FlashState {
     /** A finished Ventoy install that the user has not been told about yet. */
     @Volatile var ventoyDone = false
     /** Files of the running or last copy to a Ventoy drive. */
-    @Volatile var files: List<CopyItem> = emptyList()
+    @Volatile var queue: CopyQueue<CopyItem>? = null
+    val files: List<CopyItem> get() = queue?.items.orEmpty()
     @Volatile var copied: CopyResult? = null
     @Volatile var stage = ""
     @Volatile var percent = 0
@@ -88,7 +88,7 @@ object FlashState {
         skipVerify = false
         result = null
         ventoyDone = false
-        files = emptyList()
+        queue = null
         copied = null
         failure = null
         done = 0

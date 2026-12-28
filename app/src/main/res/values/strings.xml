@@ -234,4 +234,12 @@
     <string name="find_iso">Get an ISO</string>
     <string name="find_iso_title">Which ISO do you want to download?</string>
     <string name="find_iso_note">The official download page opens in your browser. When the download finishes, choose the file in Bootrix.</string>
+    <string name="add_another">Add another ISO</string>
+    <string name="skip_file">Skip this file</string>
+    <string name="copy_skipped">Skipped</string>
+    <string name="copy_unchecked">Copied, not checked</string>
+    <string name="copy_no_room">Not enough space</string>
+    <string name="copy_too_late">The copy has just finished. Add the file again.</string>
+    <string name="not_copied">Not copied: %1$s</string>
+    <string name="logo_note">Names and logos belong to their owners.</string>
 </resources>

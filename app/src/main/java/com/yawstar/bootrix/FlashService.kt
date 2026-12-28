@@ -28,9 +28,9 @@ import com.yawstar.bootrix.core.BlockDevice
 import com.yawstar.bootrix.core.DriveDetails
 import com.yawstar.bootrix.core.ExFatEditor
 import com.yawstar.bootrix.core.Partition
-import com.yawstar.bootrix.core.checkCancel
-import com.yawstar.bootrix.core.formatSize
 import com.yawstar.bootrix.core.CancelledException
+import com.yawstar.bootrix.core.CopyQueue
+import com.yawstar.bootrix.core.CopyState
 import com.yawstar.bootrix.core.DiskTools
 import com.yawstar.bootrix.core.Flasher
 import com.yawstar.bootrix.core.PartitionScheme
@@ -99,6 +99,7 @@ class FlashService : Service(), Progress {
         FlashState.task = job.task
         FlashState.isoName = job.isoName
         FlashState.driveName = "${job.device.manufacturerName ?: "USB"} ${job.device.productName ?: "Storage"}"
+        if (job.task == Task.ADD_ISO) FlashState.queue = CopyQueue(job.files) // files can be added from now on
         FlashState.running = true
         FlashState.changed() // lock the screen at once; opening the drive can take a while
         startInForeground()
@@ -201,7 +202,7 @@ class FlashService : Service(), Progress {
         DriveDetails.describe(drive, parts)
         if (DriveDetails.summary(drive, parts)?.ventoy == null)
             throw BootrixException("This drive has no Ventoy on it")
-        FlashState.files = job.files
+        val queue = FlashState.queue ?: return
         // Every file is opened once first, so that an unreadable one stops the job before it writes.
         job.files.forEach { UriSource.open(this, it.uri).close() }
 
@@ -210,42 +211,16 @@ class FlashService : Service(), Progress {
             val wanted = job.files.filter { !volume.exists(it.name) }
             if (volume.spaceNeeded(wanted.map { it.size }) > volume.freeBytes)
                 throw BootrixException("Not enough space on the drive")
-            var count = 0
-            for (item in job.files) {
-                checkCancel()
-                if (volume.exists(item.name)) {
-                    item.state = CopyItem.State.ALREADY_THERE
-                    log("Already on the drive: ${item.name}")
-                    continue
-                }
-                log("Copying ${item.name} (${formatSize(item.size)})")
-                UriSource.open(this, item.uri).use { source ->
-                    item.state = CopyItem.State.COPYING
-                    lastStage = ""
-                    var done = 0L
-                    update("Copying", 0, source.size)
-                    val added = volume.add(item.name, source, this) {
-                        done += it
-                        update("Copying", done, source.size)
-                    }
-                    if (job.options.verify && !skipVerify()) {
-                        item.state = CopyItem.State.VERIFYING
-                        lastStage = ""
-                        var read = 0L
-                        update("Verifying", 0, source.size)
-                        added.verify(dev, this) {
-                            read += it
-                            update("Verifying", read, source.size)
-                        }
-                    }
-                }
-                item.state = CopyItem.State.COPIED
-                count++
+            queue.copy(volume, dev, job.options.verify, this, { UriSource.open(this, it.uri) }) {
+                lastStage = ""
                 FlashState.changed()
             }
             dev.flush()
+            val files = queue.items
+            val copied = files.filter { it.state == CopyState.COPIED }
             FlashState.copied = CopyResult(
-                count, job.files.size - count, !job.options.verify || FlashState.skipVerify
+                copied.size, files.count { it.state == CopyState.ALREADY_THERE },
+                copied.any { it.unchecked }, files.filter { it.dropped }.map { it.name }
             )
         }
     }

@@ -232,4 +232,12 @@
     <string name="find_iso">ISO ရှာရန်</string>
     <string name="find_iso_title">ဘယ် ISO ကို download လုပ်ချင်ပါသလဲ</string>
     <string name="find_iso_note">တရားဝင် download page ကို browser မှာ ဖွင့်ပေးပါမယ်။ Download ပြီးရင် Bootrix မှာ အဲဒီဖိုင်ကို ရွေးပါ။</string>
+    <string name="add_another">ISO ထပ်ထည့်မည်</string>
+    <string name="skip_file">ဒီဖိုင်ကို ကျော်မည်</string>
+    <string name="copy_skipped">ကျော်လိုက်သည်</string>
+    <string name="copy_unchecked">ကူးပြီး၊ ပြန်မစစ်ထားပါ</string>
+    <string name="copy_no_room">နေရာ မလောက်ပါ</string>
+    <string name="copy_too_late">Copy ကူးတာ ခုပဲ ပြီးသွားပါပြီ။ ဖိုင်ကို ပြန်ထည့်ပါ။</string>
+    <string name="not_copied">မကူးခဲ့သော ဖိုင်: %1$s</string>
+    <string name="logo_note">အမည်နှင့် logo များသည် သက်ဆိုင်ရာ ပိုင်ရှင်များ၏ ပိုင်ဆိုင်မှု ဖြစ်ပါသည်။</string>
 </resources>

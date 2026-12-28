@@ -26,6 +26,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.InputFilter
 import android.view.Gravity
+import com.yawstar.bootrix.core.CopyState
 import com.yawstar.bootrix.core.PartitionSpec
 import android.text.InputType
 import android.text.SpannableString
@@ -76,6 +77,7 @@ import com.yawstar.bootrix.usb.UsbBlockDevice
 private const val ACTION_PERMISSION = "com.yawstar.bootrix.USB_PERMISSION"
 private const val PICK_ISO = 1
 private const val PICK_FILES = 2
+private val SUCCESS = Color.parseColor("#22C55E")
 /** What Ventoy can start from. */
 private val BOOTABLE = listOf(".iso", ".wim", ".img", ".vhd", ".vhdx", ".efi")
 private const val VERIFYING = "Verifying" // stage name used by the core engine
@@ -87,7 +89,9 @@ private class VentoyContent(val files: List<ExFatEntry>, val free: Long, val pro
 }
 
 /** One file on the copy screen. */
-private class FileRow(val view: View, val icon: ImageView, val name: TextView, val bar: SlimProgressBar, val detail: TextView)
+private class FileRow(
+    val item: CopyItem, val view: View, val icon: ImageView, val bar: SlimProgressBar, val detail: TextView, val cross: ImageButton
+)
 
 private class PartitionRow(val view: View, val title: TextView, val size: EditText, val type: Spinner, val label: EditText)
 
@@ -163,6 +167,7 @@ class MainActivity : Activity() {
     private lateinit var ventoyList: TextView
     private lateinit var addButton: Button
     private lateinit var workFiles: LinearLayout
+    private lateinit var workAdd: Button
     private var fileRows: List<FileRow> = emptyList()
     private var copyDialog: Dialog? = null
 
@@ -369,7 +374,7 @@ class MainActivity : Activity() {
         val box = dialogBox(R.drawable.ic_search, R.string.find_iso_title)
         box.addView(text(getString(R.string.find_iso_note), 14f, p.muted), spaced(8))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        Links.IMAGES.forEach { (name, url) ->
+        Links.IMAGES.forEach { (name, url, logo) ->
             val row = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(8), dp(10), dp(8), dp(10))
@@ -381,16 +386,18 @@ class MainActivity : Activity() {
                     browse(url)
                 }
             }
-            row.addView(text(name.take(1), 18f, p.on(p.primary)).apply {
-                gravity = Gravity.CENTER
-                typeface = Typeface.DEFAULT_BOLD
-                background = rounded(p.primary, 10)
+            // A light tile, so that dark logos stay visible in the dark theme.
+            row.addView(ImageView(this).apply {
+                setImageResource(logo)
+                setPadding(dp(5), dp(5), dp(5), dp(5))
+                background = rounded(Color.parseColor("#F1F5F9"), 10)
             }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(16) })
             row.addView(text(name, 16f, p.text), LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(text("›", 22f, p.muted))
             list.addView(row)
         }
         box.addView(list, spaced(8))
+        box.addView(text(getString(R.string.logo_note), 11f, p.muted), spaced(10))
         helpDialog = AlertDialog.Builder(this)
             .setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton(android.R.string.cancel, null)
@@ -760,6 +767,10 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(10), dp(16), dp(10))
         }
         panel.addView(workFiles, edge(8))
+        workAdd = iconButton(R.string.add_another, R.drawable.ic_add_circle, p.button) { pickFiles() }
+        panel.addView(workAdd, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            topMargin = dp(8); leftMargin = -dp(4); rightMargin = -dp(4)
+        })
         panel.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f))
 
         workTitle = line(24f, p.text)
@@ -838,6 +849,7 @@ class MainActivity : Activity() {
         })
         val number = when (stage) { "Checking drive" -> 1; "Writing", "Copying", "Finishing" -> 2; VERIFYING -> 3; else -> 0 }
         workFiles.visibility = if (FlashState.task == Task.ADD_ISO) View.VISIBLE else View.GONE
+        workAdd.visibility = workFiles.visibility
         if (FlashState.task == Task.ADD_ISO) return renderCopy(stage)
         workStep.text = if (flashing && number > 0)
             getString(R.string.step_of, number, if (verify.isChecked) 3 else 2, stage)
@@ -857,52 +869,62 @@ class MainActivity : Activity() {
     /** The work screen while files are copied: one entry per file, the bar for all of them. */
     private fun renderCopy(stage: String) {
         val files = FlashState.files
-        // Rebuilt for a new job: the names are what tell one from another.
-        if (fileRows.size != files.size || files.indices.any { fileRows[it].name.text.toString() != files[it].name }) {
+        // Files added during the copy get a row of their own; a new job starts the list again.
+        if (fileRows.size > files.size || fileRows.indices.any { fileRows[it].item !== files[it] }) {
             workFiles.removeAllViews()
-            fileRows = files.map { fileRow(it.name).also { row -> workFiles.addView(row.view, spaced(4)) } }
+            fileRows = emptyList()
         }
-        val current = files.indexOfFirst {
-            it.state == CopyItem.State.COPYING || it.state == CopyItem.State.VERIFYING
+        if (fileRows.size < files.size) fileRows = fileRows + files.drop(fileRows.size).map { item ->
+            fileRow(item).also { row -> workFiles.addView(row.view, spaced(4)) }
         }
+        val current = files.firstOrNull { it.state == CopyState.COPYING || it.state == CopyState.VERIFYING }
         val part = if (FlashState.total > 0) FlashState.done.toFloat() / FlashState.total else FlashState.percent / 100f
         var done = 0.0
         files.forEachIndexed { i, item ->
-            val checking = item.state == CopyItem.State.VERIFYING
             val line = when (item.state) {
-                CopyItem.State.WAITING -> getString(R.string.copy_waiting)
-                CopyItem.State.COPIED -> "✓ " + getString(R.string.copy_done)
-                CopyItem.State.ALREADY_THERE -> getString(R.string.copy_already)
+                CopyState.WAITING -> getString(R.string.copy_waiting)
+                CopyState.COPIED -> getString(if (item.unchecked) R.string.copy_unchecked else R.string.copy_done)
+                CopyState.ALREADY_THERE -> getString(R.string.copy_already)
+                CopyState.SKIPPED -> getString(R.string.copy_skipped)
+                CopyState.NO_SPACE -> getString(R.string.copy_no_room)
+                CopyState.UNREADABLE -> getString(R.string.copy_unusable)
                 else -> {
                     var s = "${FlashState.percent}%"
                     if (FlashState.total > 0) s += " · ${formatSize(FlashState.done)} / ${formatSize(FlashState.total)}"
-                    if (checking) s = getString(R.string.copy_checking) + " " + s
+                    if (item.state == CopyState.VERIFYING) s = getString(R.string.copy_checking) + " " + s
                     if (FlashState.speed.isNotEmpty()) s += "\n${FlashState.speed}"
                     s
                 }
             }
             val row = fileRows[i]
-            val active = item.state == CopyItem.State.COPYING || item.state == CopyItem.State.VERIFYING
-            val finished = item.state == CopyItem.State.COPIED
-            row.icon.setImageResource(if (finished) R.drawable.ic_check_circle else R.drawable.ic_disc)
-            row.icon.imageTintList = ColorStateList.valueOf(if (finished || active) p.accent else p.muted)
+            val active = item === current
+            val good = item.state == CopyState.COPIED || item.state == CopyState.ALREADY_THERE
+            row.icon.setImageResource(
+                if (good) R.drawable.ic_check_circle else if (item.dropped) R.drawable.ic_close else R.drawable.ic_disc
+            )
+            row.icon.imageTintList = ColorStateList.valueOf(
+                if (good) SUCCESS else if (active) p.accent else p.muted
+            )
             row.bar.visibility = if (active) View.VISIBLE else View.GONE
             row.bar.setRunning(active)
             if (active) row.bar.setFraction(part)
             row.detail.text = line
+            row.cross.visibility = if (item.pending && !item.skip) View.VISIBLE else View.INVISIBLE
             done += when (item.state) {
-                CopyItem.State.COPIED, CopyItem.State.ALREADY_THERE -> item.size.toDouble()
-                CopyItem.State.COPYING -> item.size * part * (if (verifyCopies && !FlashState.skipVerify) 0.5 else 1.0)
-                CopyItem.State.VERIFYING -> item.size * (0.5 + part * 0.5)
-                CopyItem.State.WAITING -> 0.0
+                CopyState.COPIED, CopyState.ALREADY_THERE -> item.size.toDouble()
+                CopyState.COPYING -> item.size * part * (if (verifyCopies && !FlashState.skipVerify) 0.5 else 1.0)
+                CopyState.VERIFYING -> item.size * (0.5 + part * 0.5)
+                else -> 0.0
             }
         }
-        val all = files.sumOf { it.size }
+        // Skipped files are neither part of the count nor of the bar.
+        val wanted = files.filter { !it.dropped }
+        val all = wanted.sumOf { it.size }
         val fraction = if (all > 0) (done / all).toFloat() else 0f
-        workStep.text = if (current < 0) getString(R.string.step_name, stage)
+        workStep.text = if (current == null) getString(R.string.step_name, stage)
         else getString(
-            if (files[current].state == CopyItem.State.VERIFYING) R.string.checking_n else R.string.copying_n,
-            current + 1, files.size
+            if (current.state == CopyState.VERIFYING) R.string.checking_n else R.string.copying_n,
+            wanted.indexOf(current) + 1, wanted.size
         )
         workBar.setFraction(fraction)
         workAmount.text = "${(fraction * 100).toInt()}%"
@@ -913,12 +935,12 @@ class MainActivity : Activity() {
         workLog.text = ""
     }
 
-    private fun fileRow(name: String): FileRow {
+    private fun fileRow(item: CopyItem): FileRow {
         val view = LinearLayout(this).apply { setPadding(0, dp(4), 0, dp(4)) }
         val icon = ImageView(this)
         view.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(14); topMargin = dp(4) })
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val title = text(name, 15f, p.text).apply {
+        val title = text(item.name, 15f, p.text).apply {
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.MIDDLE
         }
@@ -928,7 +950,38 @@ class MainActivity : Activity() {
         column.addView(bar)
         column.addView(detail)
         view.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
-        return FileRow(view, icon, title, bar, detail)
+        val cross = headerButton(R.drawable.ic_close, R.string.skip_file) {
+            FlashState.queue?.skip(item)
+            renderWork()
+        }.apply { setPadding(dp(10), dp(10), dp(10), dp(10)) }
+        view.addView(cross, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
+        return FileRow(item, view, icon, bar, detail, cross)
+    }
+
+    /** Puts files picked during a copy at the end of its queue. */
+    private fun enqueue(items: List<CopyItem>, refused: List<String>) {
+        val queue = FlashState.queue ?: return
+        val content = selectedDevice()?.let { ventoyDrives[it.deviceName] }
+        val problems = refused.map { "$it — ${getString(R.string.copy_unusable)}" }.toMutableList()
+        val accepted = ArrayList<CopyItem>()
+        // The free space was measured before the job, so finished files still count against it.
+        val listed = queue.items.filter { !it.dropped }
+        val names = listed.map { it.name.lowercase() }.toMutableSet()
+        var bytes = listed.filter { it.state != CopyState.ALREADY_THERE }.sumOf { it.size }
+        items.forEach {
+            if (content?.has(it.name) == true || it.name.lowercase() in names)
+                problems.add("${it.name} — ${getString(R.string.copy_already)}")
+            else if (content != null && content.problem == null && bytes + it.size > content.free)
+                problems.add("${it.name} — ${getString(R.string.copy_no_room)}")
+            else {
+                accepted.add(it)
+                names.add(it.name.lowercase())
+                bytes += it.size
+            }
+        }
+        if (accepted.isNotEmpty() && !queue.add(accepted)) return toast(getString(R.string.copy_too_late))
+        if (problems.isNotEmpty()) toast(problems.joinToString("\n"))
+        renderWork()
     }
 
     // ---- adding files to a Ventoy drive ----
@@ -947,7 +1000,7 @@ class MainActivity : Activity() {
     }
 
     private fun pickFiles() {
-        if (FlashState.running) return
+        if (FlashState.running && FlashState.task != Task.ADD_ISO) return
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         startActivityForResult(i, PICK_FILES)
@@ -973,7 +1026,14 @@ class MainActivity : Activity() {
                     null
                 } else CopyItem(uri, ExFatEditor.safeName(name), size)
             }
-            runOnUiThread { if (!isDestroyed) confirmCopy(items, refused) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (FlashState.running && FlashState.task == Task.ADD_ISO) enqueue(items, refused)
+                else {
+                    sheet?.dismiss() // the copy ended while the files were being picked
+                    confirmCopy(items, refused)
+                }
+            }
         }.start()
     }
 
@@ -1141,9 +1201,14 @@ class MainActivity : Activity() {
             sheet?.dismiss()
             val summary = resources.getQuantityString(R.plurals.images_copied, copied.count, copied.count)
             val notes = ArrayList<String>()
+            val left = if (copied.left.isEmpty()) null
+            else getString(R.string.not_copied, copied.left.joinToString(", "))
+            left?.let { notes.add(it) }
             if (copied.verifySkipped) notes.add(getString(R.string.ready_unverified))
             notes.add(getString(R.string.secure_boot_note))
-            sheet = ReadySheet.show(this, p, summary, R.string.next_choose_image, notes) { eject() }
+            if (copied.count + copied.already > 0)
+                sheet = ReadySheet.show(this, p, summary, R.string.next_choose_image, notes) { eject() }
+            else AlertDialog.Builder(this).setMessage(left).setPositiveButton(R.string.close, null).showThemed()
         }
         val result = FlashState.result
         if (result != null && !FlashState.running) {
