@@ -27,6 +27,7 @@ import android.provider.OpenableColumns
 import android.text.InputFilter
 import android.view.Gravity
 import com.yawstar.bootrix.core.CopyState
+import com.yawstar.bootrix.core.OsName
 import com.yawstar.bootrix.core.PartitionSpec
 import android.text.InputType
 import android.text.SpannableString
@@ -78,6 +79,24 @@ private const val ACTION_PERMISSION = "com.yawstar.bootrix.USB_PERMISSION"
 private const val PICK_ISO = 1
 private const val PICK_FILES = 2
 private val SUCCESS = Color.parseColor("#22C55E")
+private val OS_LOGOS = mapOf(
+    "windows" to R.drawable.os_windows,
+    "ubuntu" to R.drawable.os_ubuntu,
+    "mint" to R.drawable.os_mint,
+    "fedora" to R.drawable.os_fedora,
+    "kali" to R.drawable.os_kali,
+    "anduinos" to R.drawable.os_anduinos,
+    "arch" to R.drawable.os_arch,
+    "bazzite" to R.drawable.os_bazzite,
+    "cachyos" to R.drawable.os_cachyos,
+    "debian" to R.drawable.os_debian,
+    "garuda" to R.drawable.os_garuda,
+    "manjaro" to R.drawable.os_manjaro,
+    "nobara" to R.drawable.os_nobara,
+    "opensuse" to R.drawable.os_opensuse,
+    "parrot" to R.drawable.os_parrot,
+    "popos" to R.drawable.os_popos,
+)
 /** What Ventoy can start from. */
 private val BOOTABLE = listOf(".iso", ".wim", ".img", ".vhd", ".vhdx", ".efi")
 private const val VERIFYING = "Verifying" // stage name used by the core engine
@@ -850,6 +869,11 @@ class MainActivity : Activity() {
         val number = when (stage) { "Checking drive" -> 1; "Writing", "Copying", "Finishing" -> 2; VERIFYING -> 3; else -> 0 }
         workFiles.visibility = if (FlashState.task == Task.ADD_ISO) View.VISIBLE else View.GONE
         workAdd.visibility = workFiles.visibility
+        // Each file has its own bar while copying, so the one below is left out.
+        val overall = if (FlashState.task == Task.ADD_ISO) View.GONE else View.VISIBLE
+        workBar.visibility = overall
+        workAmount.visibility = overall
+        workSpeed.visibility = View.VISIBLE
         if (FlashState.task == Task.ADD_ISO) return renderCopy(stage)
         workStep.text = if (flashing && number > 0)
             getString(R.string.step_of, number, if (verify.isChecked) 3 else 2, stage)
@@ -879,7 +903,6 @@ class MainActivity : Activity() {
         }
         val current = files.firstOrNull { it.state == CopyState.COPYING || it.state == CopyState.VERIFYING }
         val part = if (FlashState.total > 0) FlashState.done.toFloat() / FlashState.total else FlashState.percent / 100f
-        var done = 0.0
         files.forEachIndexed { i, item ->
             val line = when (item.state) {
                 CopyState.WAITING -> getString(R.string.copy_waiting)
@@ -899,37 +922,32 @@ class MainActivity : Activity() {
             val row = fileRows[i]
             val active = item === current
             val good = item.state == CopyState.COPIED || item.state == CopyState.ALREADY_THERE
-            row.icon.setImageResource(
-                if (good) R.drawable.ic_check_circle else if (item.dropped) R.drawable.ic_close else R.drawable.ic_disc
-            )
-            row.icon.imageTintList = ColorStateList.valueOf(
+            // The system's logo if the name tells it, a disc if not; a tick once it is on the drive.
+            val logo = if (good) null else OsName.of(item.name)?.let { OS_LOGOS[it] }
+            row.icon.setImageResource(logo ?: if (good) R.drawable.ic_check_circle else R.drawable.ic_disc)
+            row.icon.imageTintList = if (logo != null) null else ColorStateList.valueOf(
                 if (good) SUCCESS else if (active) p.accent else p.muted
             )
+            row.icon.background = if (logo == null) null else rounded(Color.parseColor("#F1F5F9"), 8)
+            val inset = if (logo == null) 0 else dp(3)
+            row.icon.setPadding(inset, inset, inset, inset)
             row.bar.visibility = if (active) View.VISIBLE else View.GONE
             row.bar.setRunning(active)
             if (active) row.bar.setFraction(part)
             row.detail.text = line
             row.cross.visibility = if (item.pending && !item.skip) View.VISIBLE else View.INVISIBLE
-            done += when (item.state) {
-                CopyState.COPIED, CopyState.ALREADY_THERE -> item.size.toDouble()
-                CopyState.COPYING -> item.size * part * (if (verifyCopies && !FlashState.skipVerify) 0.5 else 1.0)
-                CopyState.VERIFYING -> item.size * (0.5 + part * 0.5)
-                else -> 0.0
-            }
         }
-        // Skipped files are neither part of the count nor of the bar.
+        // Skipped files are not part of the count.
         val wanted = files.filter { !it.dropped }
-        val all = wanted.sumOf { it.size }
-        val fraction = if (all > 0) (done / all).toFloat() else 0f
         workStep.text = if (current == null) getString(R.string.step_name, stage)
         else getString(
             if (current.state == CopyState.VERIFYING) R.string.checking_n else R.string.copying_n,
             wanted.indexOf(current) + 1, wanted.size
         )
-        workBar.setFraction(fraction)
-        workAmount.text = "${(fraction * 100).toInt()}%"
+        // Only a drive that stops answering is worth a line here.
         workSpeed.text = FlashState.stalled
         workSpeed.setTextColor(p.warn)
+        workSpeed.visibility = if (FlashState.stalled.isEmpty()) View.GONE else View.VISIBLE
         workButton.text = getString(if (stage == VERIFYING) R.string.skip_verify else R.string.cancel)
         workButton.isEnabled = !(stage == VERIFYING && FlashState.skipVerify)
         workLog.text = ""
@@ -953,7 +971,13 @@ class MainActivity : Activity() {
         val cross = headerButton(R.drawable.ic_close, R.string.skip_file) {
             FlashState.queue?.skip(item)
             renderWork()
-        }.apply { setPadding(dp(10), dp(10), dp(10), dp(10)) }
+        }.apply {
+            imageTintList = ColorStateList.valueOf(p.muted)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            val press = TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, press, true)
+            setBackgroundResource(press.resourceId) // shows only while pressed
+        }
         view.addView(cross, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
         return FileRow(item, view, icon, bar, detail, cross)
     }
