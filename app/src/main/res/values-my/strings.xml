@@ -276,4 +276,9 @@
     <string name="view_list">List</string>
     <string name="view_grid">Grid</string>
     <string name="checksum_wait">Checksum ကို အရင်ရပ်ပါ (✕)</string>
+    <string name="usage_count">Drive ထဲက ISO ဖိုင်: %1$d ခု</string>
+    <string name="usage_images">ISO ဖိုင်များက %1$s သုံးထား</string>
+    <string name="usage_other">အခြား</string>
+    <string name="usage_iso">ISO</string>
+    <string name="usage_free">အလွတ်</string>
 </resources>

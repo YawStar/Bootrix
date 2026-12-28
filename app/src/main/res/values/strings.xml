@@ -278,4 +278,9 @@
     <string name="view_list">List</string>
     <string name="view_grid">Grid</string>
     <string name="checksum_wait">Stop the checksum first (✕)</string>
+    <string name="usage_count">ISO files on this drive: %1$d</string>
+    <string name="usage_images">%1$s used by ISO files</string>
+    <string name="usage_other">Other</string>
+    <string name="usage_iso">ISO</string>
+    <string name="usage_free">Free</string>
 </resources>

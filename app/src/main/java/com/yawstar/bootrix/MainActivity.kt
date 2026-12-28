@@ -104,7 +104,7 @@ private const val VERIFYING = "Verifying" // stage name used by the core engine
 private const val ACTION_INFO_PERMISSION = "com.yawstar.bootrix.USB_INFO_PERMISSION"
 
 /** What is on a drive that already has Ventoy. */
-private class VentoyContent(val files: List<ExFatEntry>, val free: Long, val problem: String? = null) {
+private class VentoyContent(val files: List<ExFatEntry>, val free: Long, val total: Long, val problem: String? = null) {
     fun has(name: String) = files.any { it.name.equals(name, ignoreCase = true) }
 }
 
@@ -188,7 +188,7 @@ class MainActivity : Activity() {
     private var library: Dialog? = null
     private lateinit var libraryTile: LinearLayout
     private lateinit var libraryCount: TextView
-    private var libraryFree: TextView? = null
+    private var libraryUsage: LinearLayout? = null
     private lateinit var imageCard: ChecksumCard
     /** The buttons of the images on a Ventoy drive; off while the drive is in use. */
     private val imageButtons = ArrayList<View>()
@@ -1124,8 +1124,47 @@ class MainActivity : Activity() {
         ventoyList.text = free
         libraryCount.text =
             if (images.isEmpty()) getString(R.string.no_images) else getString(R.string.iso_count, images.size)
-        libraryFree?.text = if (images.isEmpty()) free + "\n" + getString(R.string.no_images) else free
+        libraryUsage?.let { showUsage(it, content, images) }
         showImages(content, images)
+    }
+
+    /** How the space of the drive is shared between the images, other files and nothing. */
+    private fun showUsage(box: LinearLayout, content: VentoyContent, images: List<ExFatEntry>) {
+        box.removeAllViews()
+        val used = images.sumOf { it.size }.coerceAtMost(content.total - content.free)
+        val other = (content.total - content.free - used).coerceAtLeast(0)
+        box.addView(text(getString(R.string.usage_count, images.size), 15f, p.text).apply { typeface = Typeface.DEFAULT_BOLD })
+        box.addView(text(
+            if (images.isEmpty()) getString(R.string.no_images) else getString(R.string.usage_images, formatSize(used)),
+            12f, p.muted
+        ))
+        val parts = listOf(
+            Triple(R.string.usage_other, other, p.muted),
+            Triple(R.string.usage_iso, used, p.accent),
+            Triple(R.string.usage_free, content.free, p.track)
+        )
+        val bar = LinearLayout(this).apply {
+            background = rounded(p.track, 5)
+            clipToOutline = true
+        }
+        parts.forEach { (_, bytes, color) ->
+            // A sliver stays visible: a few megabytes of a large drive would otherwise vanish.
+            val share = if (bytes <= 0 || content.total <= 0) 0f else maxOf(bytes.toFloat() / content.total, 0.012f)
+            bar.addView(View(this).apply { setBackgroundColor(color) }, LinearLayout.LayoutParams(0, -1, share))
+        }
+        box.addView(bar, LinearLayout.LayoutParams(-1, dp(10)).apply { topMargin = dp(6); bottomMargin = dp(8) })
+        val legend = LinearLayout(this).apply { isBaselineAligned = false }
+        parts.forEach { (name, bytes, color) ->
+            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val title = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            title.addView(View(this).apply { background = rounded(color, 2) },
+                LinearLayout.LayoutParams(dp(9), dp(9)).apply { rightMargin = dp(6) })
+            title.addView(text(getString(name), 12f, p.muted))
+            column.addView(title)
+            column.addView(text(formatSize(bytes), 13f, p.text).apply { setPadding(dp(15), 0, 0, 0) })
+            legend.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        box.addView(legend)
     }
 
     private fun closeImageCard() {
@@ -1180,9 +1219,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, dp(16), dp(24))
         }
-        val free = text("", 13f, p.muted)
-        libraryFree = free
-        body.addView(free)
+        val usage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(p.card, 12)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+        }
+        libraryUsage = usage
+        body.addView(usage, spaced(4))
         (imageList.parent as? ViewGroup)?.removeView(imageList)
         body.addView(imageList, spaced(4))
         frame.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -1198,7 +1241,7 @@ class MainActivity : Activity() {
         page.setOnDismissListener {
             if (library === page) {
                 library = null
-                libraryFree = null
+                libraryUsage = null
             }
         }
         library = page
@@ -1217,12 +1260,13 @@ class MainActivity : Activity() {
         imageAnchors.clear()
         if (Settings.isoGrid(this)) {
             images.chunked(2).forEach { pair ->
-                val row = LinearLayout(this)
+                // Tiles wrap their content: with match_parent the row would take the height of the filler.
+                val row = LinearLayout(this).apply { isBaselineAligned = false }
                 pair.forEachIndexed { i, image ->
-                    row.addView(imageTile(image), LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) leftMargin = dp(10) })
+                    row.addView(imageTile(image), LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(10) })
                     imageAnchors[image.name] = row
                 }
-                if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(10) })
+                if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f).apply { leftMargin = dp(10) })
                 imageList.addView(row, spaced(10))
             }
         } else images.forEach { image ->
@@ -1351,7 +1395,7 @@ class MainActivity : Activity() {
                             throw BootrixException("The file is not on the drive: ${image.name}")
                         volume.delete(image.name)
                         dev.flush()
-                        VentoyContent(volume.entries.toList(), volume.freeBytes)
+                        VentoyContent(volume.entries.toList(), volume.freeBytes, volume.totalBytes)
                     }
                 }
             }
@@ -1717,9 +1761,9 @@ class MainActivity : Activity() {
                         lines.add("Write protected: ${if (locked == null) "unknown" else if (locked) "YES" else "no"}")
                         val content = if (summary?.ventoy == null) null else try {
                             val volume = ExFatEditor(dev, Partition(parts[0].first, parts[0].second))
-                            VentoyContent(volume.entries.toList(), volume.freeBytes)
+                            VentoyContent(volume.entries.toList(), volume.freeBytes, volume.totalBytes)
                         } catch (e: BootrixException) {
-                            VentoyContent(emptyList(), 0, e.message)
+                            VentoyContent(emptyList(), 0, 0, e.message)
                         }
                         runOnUiThread {
                             if (content == null) ventoyDrives.remove(name) else ventoyDrives[name] = content
