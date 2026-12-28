@@ -109,7 +109,7 @@ private class VentoyContent(val files: List<ExFatEntry>, val free: Long, val pro
 
 /** One file on the copy screen. */
 private class FileRow(
-    val item: CopyItem, val view: View, val icon: ImageView, val bar: SlimProgressBar, val detail: TextView, val cross: ImageButton
+    val item: CopyItem, val view: View, val icon: ImageView, val bar: SlimProgressBar, val detail: TextView, val cross: ImageButton, val skip: TextView
 )
 
 private class PartitionRow(val view: View, val title: TextView, val size: EditText, val type: Spinner, val label: EditText)
@@ -166,7 +166,7 @@ class MainActivity : Activity() {
     private lateinit var workLog: TextView
     private lateinit var workButton: Button
     private var isoName = ""
-    private var verifyCopies = true
+    private var verifyCopies = false
     private var isoSystem: String? = null
     private var isoSize = 0L
     private var sheet: Dialog? = null
@@ -244,7 +244,7 @@ class MainActivity : Activity() {
             schemeSpinner.setSelection(saved.getInt("scheme"))
             toolSpinner.setSelection(saved.getInt("tool"))
             saved.getString("label")?.let { labelEdit.setText(it) }
-            verifyCopies = saved.getBoolean("verifyCopies", true)
+            verifyCopies = saved.getBoolean("verifyCopies", false)
             bypass.isChecked = saved.getBoolean("bypass")
             verify.isChecked = saved.getBoolean("verify", true)
             saved.getString("iso")?.let { setIso(Uri.parse(it)) }
@@ -400,6 +400,9 @@ class MainActivity : Activity() {
             setLineSpacing(dp(3).toFloat(), 1f)
             setTextIsSelectable(true)
         }, spaced(12))
+        box.addView(iconButton(R.string.boot_keys, R.drawable.ic_bolt, p.button) {
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(EXTRA_BOOT_KEYS, true))
+        }, spaced(8))
         helpDialog = AlertDialog.Builder(this)
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton(R.string.got_it, null)
@@ -969,7 +972,15 @@ class MainActivity : Activity() {
             row.bar.setRunning(active)
             if (active) row.bar.setFraction(part)
             row.detail.text = line
-            row.cross.visibility = if (item.pending && !item.skip) View.VISIBLE else View.INVISIBLE
+            // While a copy is being checked, the cross gives way to "Skip verify" (the file stays).
+            val checking = item.state == CopyState.VERIFYING
+            val canSkipCheck = checking && !item.skip && !FlashState.skipVerify
+            row.skip.visibility = if (canSkipCheck) View.VISIBLE else View.GONE
+            row.cross.visibility = when {
+                canSkipCheck -> View.GONE
+                item.pending && !item.skip && !checking -> View.VISIBLE
+                else -> View.INVISIBLE
+            }
         }
         // Skipped files are not part of the count.
         val wanted = files.filter { !it.dropped }
@@ -1013,7 +1024,17 @@ class MainActivity : Activity() {
             setBackgroundResource(press.resourceId) // shows only while pressed
         }
         view.addView(cross, LinearLayout.LayoutParams(dp(44), dp(44)).apply { leftMargin = dp(6) })
-        return FileRow(item, view, icon, bar, detail, cross)
+        val skip = text(getString(R.string.skip_verify_file), 12f, p.on(p.button)).apply {
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = pressable(rounded(p.button, 16))
+            visibility = View.GONE
+            setOnClickListener {
+                FlashState.queue?.skip(item)
+                renderWork()
+            }
+        }
+        view.addView(skip, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+        return FileRow(item, view, icon, bar, detail, cross, skip)
     }
 
     /** Puts files picked during a copy at the end of its queue. */
@@ -1120,7 +1141,7 @@ class MainActivity : Activity() {
             setPadding(dp(24), dp(8), dp(24), 0)
         }
         box.addView(text(message.toString().trim(), 14f))
-        val check = check(R.string.copy_verify, true)
+        val check = check(R.string.copy_verify, false)
         box.addView(check, spaced(8))
         val builder = AlertDialog.Builder(this)
             .setTitle(R.string.copy_title)

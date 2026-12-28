@@ -33,6 +33,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageButton
+import android.widget.EditText
+import android.text.Editable
+import android.text.TextWatcher
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -46,6 +49,9 @@ private const val GUIDE = 5
 private const val LICENSE = 6
 private const val VENTOY = 7
 private const val PRIVACY = 8
+private const val BOOT_KEYS = 9
+/** Intent extra that opens the boot menu keys straight from the main screen. */
+const val EXTRA_BOOT_KEYS = "bootKeys"
 private const val PICK_VENTOY = 3
 private const val NO_BAR = -1f
 private const val SAVE_BACKUP = 4
@@ -66,13 +72,16 @@ class SettingsActivity : Activity() {
     private lateinit var heading: TextView
     private lateinit var scroll: ScrollView
     private var shownPage = -1
+    /** Opened only for one page, so Back leaves at once. */
+    private var direct = false
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.localized(base))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         p = applyAppearance()
         super.onCreate(savedInstanceState)
-        page = savedInstanceState?.getInt("page") ?: HOME
+        direct = intent.getBooleanExtra(EXTRA_BOOT_KEYS, false)
+        page = savedInstanceState?.getInt("page") ?: if (direct) BOOT_KEYS else HOME
         buildFrame()
         show()
     }
@@ -86,6 +95,7 @@ class SettingsActivity : Activity() {
     override fun onBackPressed() {
         when (page) {
             HOME -> finish()
+            BOOT_KEYS -> if (direct) finish() else open(GUIDE)
             GUIDE, LICENSE, PRIVACY -> open(ABOUT)
             else -> open(HOME)
         }
@@ -162,6 +172,7 @@ class SettingsActivity : Activity() {
             GUIDE -> R.string.guide
             LICENSE -> R.string.license
             PRIVACY -> R.string.privacy
+            BOOT_KEYS -> R.string.boot_keys
             else -> R.string.settings
         })
 
@@ -189,7 +200,11 @@ class SettingsActivity : Activity() {
             THEME -> themeGrid(body)
             ABOUT -> about(body)
             VENTOY -> ventoy(body)
-            GUIDE -> paragraph(body, getString(R.string.guide_text))
+            GUIDE -> {
+                entry(body, R.string.boot_keys, getString(R.string.boot_keys_hint), R.drawable.ic_bolt) { open(BOOT_KEYS) }
+                paragraph(body, getString(R.string.guide_text))
+            }
+            BOOT_KEYS -> bootKeys(body)
             PRIVACY -> paragraph(body, getString(R.string.privacy_text))
             LICENSE -> paragraph(body, resources.openRawResource(R.raw.license).bufferedReader().use { it.readText() })
         }
@@ -247,6 +262,53 @@ class SettingsActivity : Activity() {
         entry(body, R.string.privacy, getString(R.string.privacy_hint), R.drawable.ic_shield) { open(PRIVACY) }
         section(body, R.string.help)
         entry(body, R.string.guide, getString(R.string.guide_hint), R.drawable.ic_guide) { open(GUIDE) }
+        entry(body, R.string.boot_keys, getString(R.string.boot_keys_hint), R.drawable.ic_bolt) { open(BOOT_KEYS) }
+    }
+
+    /** A searchable table of the keys to press while the PC starts. */
+    private fun bootKeys(body: LinearLayout) {
+        body.isFocusableInTouchMode = true // keeps the keyboard down until the search box is tapped
+        body.addView(text(getString(R.string.boot_keys_note), 14f, p.muted).apply {
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        })
+        val search = EditText(this).apply {
+            hint = getString(R.string.search_maker)
+            textSize = 15f
+            isSingleLine = true
+            setTextColor(p.text)
+            setHintTextColor(p.muted)
+            backgroundTintList = ColorStateList.valueOf(p.accent)
+        }
+        body.addView(search, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(16); rightMargin = dp(16) })
+        val table = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(table)
+
+        fun row(a: String, b: String, c: String, head: Boolean = false) = LinearLayout(this).apply {
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            listOf(a to 1.2f, b to 1f, c to 1f).forEachIndexed { i, (value, weight) ->
+                val cell = text(value, if (head) 13f else 14f, if (head) p.accent else p.text)
+                if (head) cell.typeface = Typeface.DEFAULT_BOLD else if (i > 0) cell.typeface = Typeface.MONOSPACE
+                addView(cell, LinearLayout.LayoutParams(0, -2, weight).apply { if (i > 0) leftMargin = dp(8) })
+            }
+        }
+        fun fill(query: String) {
+            table.removeAllViews()
+            table.addView(row(getString(R.string.col_maker), getString(R.string.col_boot), getString(R.string.col_bios), true))
+            val found = BootKeys.ALL.filter { it.maker.contains(query.trim(), ignoreCase = true) }
+            found.forEach {
+                table.addView(View(this).apply { setBackgroundColor(p.track) }, LinearLayout.LayoutParams(-1, 1))
+                table.addView(row(it.maker, it.boot, it.bios))
+            }
+            if (found.isEmpty()) table.addView(text(getString(R.string.no_maker), 14f, p.muted).apply {
+                setPadding(dp(20), dp(12), dp(20), dp(12))
+            })
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) = fill(s.toString())
+        })
+        fill("")
     }
 
     private fun paragraph(body: LinearLayout, content: String) {
