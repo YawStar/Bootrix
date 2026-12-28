@@ -181,6 +181,8 @@ class MainActivity : Activity() {
     private val idFormat = View.generateViewId()
     private val idVentoy = View.generateViewId()
     private lateinit var ventoyCard: LinearLayout
+    private lateinit var ventoyHeading: TextView
+    private lateinit var ventoyIntro: TextView
     private lateinit var detailsButton: Button
     private lateinit var ejectButton: Button
     private val ventoyDrives = HashMap<String, VentoyContent>()
@@ -393,22 +395,6 @@ class MainActivity : Activity() {
         addView(text(getString(title), 22f, p.text).apply { typeface = Typeface.DEFAULT_BOLD }, spaced(12))
     }
 
-    private fun showGuide() {
-        if (helpDialog?.isShowing == true) return
-        val box = dialogBox(R.drawable.ic_guide, R.string.guide)
-        box.addView(text(getString(R.string.guide_text), 14f, p.text).apply {
-            setLineSpacing(dp(3).toFloat(), 1f)
-            setTextIsSelectable(true)
-        }, spaced(12))
-        box.addView(iconButton(R.string.boot_keys, R.drawable.ic_bolt, p.button) {
-            startActivity(Intent(this, SettingsActivity::class.java).putExtra(EXTRA_BOOT_KEYS, true))
-        }, spaced(8))
-        helpDialog = AlertDialog.Builder(this)
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton(R.string.got_it, null)
-            .showThemed()
-    }
-
     /** The makers' own download pages, opened in the browser. */
     private fun showDownloads() {
         if (helpDialog?.isShowing == true) return
@@ -615,7 +601,9 @@ class MainActivity : Activity() {
         tools.addView(text("Create. Flash. Boot.  •  v$version", 13f, p.muted), LinearLayout.LayoutParams(0, -2, 1f))
         tools.addView(headerButton(R.drawable.ic_search, R.string.find_iso) { showDownloads() },
             LinearLayout.LayoutParams(dp(48), dp(48)))
-        tools.addView(headerButton(R.drawable.ic_guide, R.string.guide) { showGuide() },
+        tools.addView(headerButton(R.drawable.ic_guide, R.string.guide) {
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(EXTRA_GUIDE, true))
+        },
             LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(tools)
 
@@ -674,7 +662,9 @@ class MainActivity : Activity() {
         flashCard.addView(checksumCard, spaced(8))
 
         ventoyCard = card(root, R.string.iso_files, 3)
-        ventoyCard.addView(text(getString(R.string.ventoy_short, VentoyStore.selected(this).version), 13f, p.text))
+        ventoyHeading = (ventoyCard.getChildAt(0) as LinearLayout).getChildAt(1) as TextView
+        ventoyIntro = text(getString(R.string.ventoy_short, VentoyStore.selected(this).version), 13f, p.text)
+        ventoyCard.addView(ventoyIntro)
         val about = text(getString(R.string.ventoy_about, VentoyStore.selected(this).version), 13f, p.muted).apply { visibility = View.GONE }
         val more = text(getString(R.string.more_info) + "  ▾", 13f, p.accent).apply {
             setPadding(0, dp(10), 0, dp(6))
@@ -1068,6 +1058,9 @@ class MainActivity : Activity() {
     private fun updateVentoyContent() {
         val content = selectedDevice()?.takeIf { it.deviceName !in ejected }?.let { ventoyDrives[it.deviceName] }
         ventoyContent.visibility = if (content == null) View.GONE else View.VISIBLE
+        // A drive is only "managed" once it has Ventoy; before that the step is installing it.
+        ventoyHeading.setText(if (content == null) R.string.install_ventoy else R.string.iso_files)
+        ventoyIntro.visibility = if (content == null) View.VISIBLE else View.GONE
         if (content == null) return
         // A volume that cannot be read safely is explained instead of offered.
         addButton.visibility = if (content.problem == null) View.VISIBLE else View.GONE

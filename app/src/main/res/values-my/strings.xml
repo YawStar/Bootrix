@@ -166,7 +166,7 @@
     <string name="flash_desc">ISO သို့ image တစ်ခုကို drive ထဲ ရေးမည်</string>
     <string name="format_desc">Format ချ၊ ရှင်းလင်း၊ စစ်ဆေးမည်</string>
     <string name="ventoy_desc">Ventoy ဖြင့် drive တစ်ခုတွင် ISO များစွာ၊ boot တွင် ရွေးမည်</string>
-    <string name="ventoy_short">Ventoy %1$s ထည့်ပြီး ISO ဖိုင်များ ကူးထည့်ရုံပါပဲ။</string>
+    <string name="ventoy_short">START ကို နှိပ်ပြီး drive ထဲ Ventoy %1$s ထည့်ပါ။ ပြီးလျှင် ISO ဖိုင်များကို ဤနေရာတွင် ထည့်နိုင်ပါမည်။</string>
     <string name="more_info">အသေးစိတ် ကြည့်ရန်</string>
     <string name="less_info">ပိတ်ရန်</string>
     <string name="no_partition">Format မချရသေးပါ</string>
@@ -259,4 +259,5 @@
     <string name="all_brands">Brand နှင့် key အားလုံး</string>
     <string name="choose_brand_title">PC brand ရွေးပါ</string>
     <string name="skip_verify_file">Verify ကျော်မည်</string>
+    <string name="install_ventoy">Ventoy ထည့်ရန်</string>
 </resources>

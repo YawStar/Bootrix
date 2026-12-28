@@ -52,6 +52,8 @@ private const val PRIVACY = 8
 private const val BOOT_KEYS = 9
 /** Intent extra that opens the boot menu keys straight from the main screen. */
 const val EXTRA_BOOT_KEYS = "bootKeys"
+/** Intent extra that opens the guide straight from the main screen. */
+const val EXTRA_GUIDE = "guide"
 private const val PICK_VENTOY = 3
 private const val NO_BAR = -1f
 private const val SAVE_BACKUP = 4
@@ -73,15 +75,19 @@ class SettingsActivity : Activity() {
     private lateinit var scroll: ScrollView
     private var shownPage = -1
     /** Opened only for one page, so Back leaves at once. */
-    private var direct = false
+    private var direct = 0 // that page, or HOME when Settings was opened normally
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(Settings.localized(base))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         p = applyAppearance()
         super.onCreate(savedInstanceState)
-        direct = intent.getBooleanExtra(EXTRA_BOOT_KEYS, false)
-        page = savedInstanceState?.getInt("page") ?: if (direct) BOOT_KEYS else HOME
+        direct = when {
+            intent.getBooleanExtra(EXTRA_BOOT_KEYS, false) -> BOOT_KEYS
+            intent.getBooleanExtra(EXTRA_GUIDE, false) -> GUIDE
+            else -> HOME
+        }
+        page = savedInstanceState?.getInt("page") ?: direct
         buildFrame()
         show()
     }
@@ -95,8 +101,9 @@ class SettingsActivity : Activity() {
     override fun onBackPressed() {
         when (page) {
             HOME -> finish()
-            BOOT_KEYS -> if (direct) finish() else open(GUIDE)
-            GUIDE, LICENSE, PRIVACY -> open(ABOUT)
+            BOOT_KEYS -> if (direct == BOOT_KEYS) finish() else open(GUIDE)
+            GUIDE -> if (direct == GUIDE) finish() else open(ABOUT)
+            LICENSE, PRIVACY -> open(ABOUT)
             else -> open(HOME)
         }
     }
