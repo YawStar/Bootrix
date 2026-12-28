@@ -1,10 +1,10 @@
 <resources>
-    <string name="usb_drive">1. USB Drive</string>
+    <string name="usb_drive">USB Drive</string>
     <string name="refresh">ပြန်ရှာမည်</string>
     <string name="no_usb">USB မတွေ့ပါ (OTG ဖြင့် ချိတ်ပါ)</string>
     <string name="flash_iso">Single Boot</string>
     <string name="format_only">Drive Tools</string>
-    <string name="iso_image">2. ISO ဖိုင်</string>
+    <string name="iso_image">ISO ဖိုင်</string>
     <string name="no_iso">ISO မရွေးရသေးပါ</string>
     <string name="select_iso">ISO ရွေးမည်</string>
     <string name="checking">%1$s ကို စစ်နေသည် …</string>
@@ -16,7 +16,7 @@
     <string name="bypass">Windows 11: TPM / Secure Boot / RAM bypass</string>
     <string name="verify">ရေးပြီးလျှင် ပြန်စစ်မည်</string>
     <string name="file_system">File system</string>
-    <string name="options">3. ရွေးချယ်စရာများ</string>
+    <string name="options">ရွေးချယ်စရာများ</string>
     <string name="scheme">Partition scheme</string>
     <string name="scheme_mbr">MBR — Legacy BIOS + UEFI</string>
     <string name="scheme_gpt">GPT — UEFI သာ</string>
@@ -55,7 +55,7 @@
     <string name="ejecting">ဖြုတ်နေသည်…</string>
     <string name="reading_drive">USB ကို ဖတ်နေသည်…</string>
     <string name="need_permission">အချက်အလက် အပြည့်ကြည့်ရန် USB ခွင့်ပြုပါ။</string>
-    <string name="disk_tools">2. Drive Tools</string>
+    <string name="disk_tools">Drive Tools</string>
     <string name="tool_format">Format / partition ခွဲမည်</string>
     <string name="tool_clean">Clean (partition များ ဖျက်မည်)</string>
     <string name="tool_scan">Check disk (ဖတ်၍ စစ်မည်)</string>
@@ -71,7 +71,7 @@
     <string name="size_hint">အရွယ် GB (ကွက်လပ် = ကျန်အကုန်)</string>
     <string name="full_format">Full (sector အားလုံး ရေးမည်၊ ကြာမည်)</string>
     <string name="step_usb">▶ အဆင့် ၁: USB တပ်၊ ရွေးပြီး ခွင့်ပြုပါ</string>
-    <string name="step_iso">▶ အဆင့် ၂: ISO ဖိုင် ရွေးပါ</string>
+    <string name="step_iso">▶ အဆင့် ၃: ISO ဖိုင် ရွေးပါ</string>
     <string name="step_start">▶ ရွေးချယ်မှုများ စစ်ပြီး START နှိပ်ပါ</string>
     <string name="not_iso">%1$s ကို အသုံးမပြုနိုင်ပါ (.iso, .img, .gz, .xz သာ)</string>
     <string name="working">လုပ်ဆောင်နေသည်…</string>
@@ -245,4 +245,6 @@
     <string name="copy_too_late">Copy ကူးတာ ခုပဲ ပြီးသွားပါပြီ။ ဖိုင်ကို ပြန်ထည့်ပါ။</string>
     <string name="not_copied">မကူးခဲ့သော ဖိုင်: %1$s</string>
     <string name="logo_note">အမည်နှင့် logo များသည် သက်ဆိုင်ရာ ပိုင်ရှင်များ၏ ပိုင်ဆိုင်မှု ဖြစ်ပါသည်။</string>
+    <string name="choose_mode">အမျိုးအစား ရွေးပါ</string>
+    <string name="iso_files">ISO ဖိုင်များ</string>
 </resources>

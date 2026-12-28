@@ -1,11 +1,11 @@
 <resources>
     <string name="app_name">YawStar Bootrix</string>
-    <string name="usb_drive">1. USB Drive</string>
+    <string name="usb_drive">USB Drive</string>
     <string name="refresh">Refresh</string>
     <string name="no_usb">No USB drive (connect with OTG)</string>
     <string name="flash_iso">Single Boot</string>
     <string name="format_only">Drive Tools</string>
-    <string name="iso_image">2. ISO image</string>
+    <string name="iso_image">ISO image</string>
     <string name="no_iso">No ISO selected</string>
     <string name="select_iso">Select ISO</string>
     <string name="checking">Checking %1$s …</string>
@@ -17,7 +17,7 @@
     <string name="bypass">Windows 11: bypass TPM / Secure Boot / RAM</string>
     <string name="verify">Verify after writing</string>
     <string name="file_system">File system</string>
-    <string name="options">3. Options</string>
+    <string name="options">Options</string>
     <string name="scheme">Partition scheme</string>
     <string name="scheme_mbr">MBR — Legacy BIOS + UEFI</string>
     <string name="scheme_gpt">GPT — UEFI only</string>
@@ -56,7 +56,7 @@
     <string name="ejecting">Ejecting…</string>
     <string name="reading_drive">Reading drive…</string>
     <string name="need_permission">Allow USB access to see full details.</string>
-    <string name="disk_tools">2. Drive Tools</string>
+    <string name="disk_tools">Drive Tools</string>
     <string name="tool_format">Format / partition</string>
     <string name="tool_clean">Clean (remove partitions)</string>
     <string name="tool_scan">Check disk (read scan)</string>
@@ -72,7 +72,7 @@
     <string name="size_hint">Size in GB (empty = rest)</string>
     <string name="full_format">Full (overwrite every sector, slow)</string>
     <string name="step_usb">▶ Step 1: connect and select a USB drive, then allow access</string>
-    <string name="step_iso">▶ Step 2: select an ISO file</string>
+    <string name="step_iso">▶ Step 3: select an ISO file</string>
     <string name="step_start">▶ Check the options, then press START</string>
     <string name="not_iso">%1$s is not a supported image (.iso, .img, .gz, .xz)</string>
     <string name="working">Working…</string>
@@ -247,4 +247,6 @@
     <string name="copy_too_late">The copy has just finished. Add the file again.</string>
     <string name="not_copied">Not copied: %1$s</string>
     <string name="logo_note">Names and logos belong to their owners.</string>
+    <string name="choose_mode">Choose mode</string>
+    <string name="iso_files">ISO files</string>
 </resources>

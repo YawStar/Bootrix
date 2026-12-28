@@ -145,7 +145,8 @@ class MainActivity : Activity() {
     private lateinit var toolHint: TextView
     private lateinit var partitionBox: LinearLayout
     private lateinit var optionsCard: LinearLayout
-    private var labelViews: List<View> = emptyList()
+    private lateinit var flashOnly: List<View>
+    private lateinit var modeStep: LinearLayout
     private val rows = ArrayList<PartitionRow>()
     private lateinit var labelEdit: EditText
     private lateinit var bypass: CheckBox
@@ -307,13 +308,30 @@ class MainActivity : Activity() {
         setPadding(0, dp(4), 0, dp(4))
     }
 
-    private fun card(parent: LinearLayout, title: Int): LinearLayout {
+    private fun card(parent: LinearLayout, title: Int, step: Int): LinearLayout {
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(p.card)
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        c.addView(text(getString(title), 13f, p.accent).apply { typeface = Typeface.DEFAULT_BOLD })
+        val head = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+        }
+        head.addView(TextView(this).apply {
+            text = step.toString()
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setTextColor(p.on(p.accent))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(p.accent) }
+        }, LinearLayout.LayoutParams(dp(28), dp(28)))
+        head.addView(
+            text(getString(title), 18f, p.accent).apply { typeface = Typeface.DEFAULT_BOLD },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) }
+        )
+        c.addView(head)
         parent.addView(c, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
         return c
     }
@@ -531,7 +549,7 @@ class MainActivity : Activity() {
         val chosen = rounded(p.banner, 14).apply { setStroke(dp(2), p.accent) }
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_checked), chosen)
-            addState(intArrayOf(), rounded(p.card, 14))
+            addState(intArrayOf(), rounded(p.bg, 14))
         }
         setPadding(dp(16), dp(12), dp(16), dp(12))
     }
@@ -597,7 +615,7 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(tools)
 
-        val usbCard = card(root, R.string.usb_drive)
+        val usbCard = card(root, R.string.usb_drive, 1)
         deviceSpinner = spinner(emptyList())
         usbCard.addView(deviceSpinner)
         driveStatus = text("", 14f, p.text)
@@ -621,13 +639,14 @@ class MainActivity : Activity() {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
 
+        modeStep = card(root, R.string.choose_mode, 2)
         actionGroup = RadioGroup(this)
-        actionGroup.addView(modeCard(R.string.flash_iso, R.string.flash_desc, R.drawable.ic_disc, idFlash), spaced(12))
+        actionGroup.addView(modeCard(R.string.flash_iso, R.string.flash_desc, R.drawable.ic_disc, idFlash), spaced(4))
         actionGroup.addView(modeCard(R.string.mode_multi, R.string.ventoy_desc, R.drawable.ic_layers, idVentoy), spaced(8))
         actionGroup.addView(modeCard(R.string.format_only, R.string.format_desc, R.drawable.ic_build, idFormat), spaced(8))
-        root.addView(actionGroup)
+        modeStep.addView(actionGroup)
 
-        flashCard = card(root, R.string.iso_image)
+        flashCard = card(root, R.string.iso_image, 3)
         isoText = text(getString(R.string.no_iso), 13f, p.muted).apply { setTextIsSelectable(true) }
         flashCard.addView(isoText)
         flashCard.addView(iconButton(R.string.select_iso, R.drawable.ic_folder, p.primary) { pickIso() }, spaced(8))
@@ -641,17 +660,8 @@ class MainActivity : Activity() {
         flashCard.addView(checksumButton, spaced(8))
         checksumCard = ChecksumCard(this, p) { applyState() }
         flashCard.addView(checksumCard, spaced(8))
-        flashCard.addView(text(getString(R.string.write_mode), 12f, p.muted), spaced(12))
-        modeSpinner = spinner(
-            listOf(getString(R.string.mode_auto), getString(R.string.mode_dd), getString(R.string.mode_windows))
-        )
-        flashCard.addView(modeSpinner)
-        bypass = check(R.string.bypass, false)
-        verify = check(R.string.verify, true)
-        flashCard.addView(bypass)
-        flashCard.addView(verify)
 
-        ventoyCard = card(root, R.string.ventoy_title)
+        ventoyCard = card(root, R.string.iso_files, 3)
         ventoyCard.addView(text(getString(R.string.ventoy_short, VentoyStore.selected(this).version), 13f, p.text))
         val about = text(getString(R.string.ventoy_about, VentoyStore.selected(this).version), 13f, p.muted).apply { visibility = View.GONE }
         val more = text(getString(R.string.more_info) + "  ▾", 13f, p.accent).apply {
@@ -674,7 +684,7 @@ class MainActivity : Activity() {
         ventoyContent.addView(text(getString(R.string.ventoy_again), 12f, p.muted), spaced(6))
         ventoyCard.addView(ventoyContent)
 
-        formatCard = card(root, R.string.disk_tools)
+        formatCard = card(root, R.string.disk_tools, 3)
         toolSpinner = spinner(listOf(R.string.tool_format, R.string.tool_clean, R.string.tool_scan, R.string.tool_capacity)
             .map { getString(it) })
         formatCard.addView(toolSpinner)
@@ -695,7 +705,13 @@ class MainActivity : Activity() {
         fullCheck = check(R.string.full_format, false)
         formatCard.addView(fullCheck)
 
-        optionsCard = card(root, R.string.options)
+        optionsCard = card(root, R.string.options, 4)
+        val modeTitle = text(getString(R.string.write_mode), 12f, p.muted)
+        optionsCard.addView(modeTitle)
+        modeSpinner = spinner(
+            listOf(getString(R.string.mode_auto), getString(R.string.mode_dd), getString(R.string.mode_windows))
+        )
+        optionsCard.addView(modeSpinner)
         optionsCard.addView(text(getString(R.string.scheme), 12f, p.muted))
         schemeSpinner = spinner(listOf(getString(R.string.scheme_mbr), getString(R.string.scheme_gpt)))
         optionsCard.addView(schemeSpinner)
@@ -703,7 +719,12 @@ class MainActivity : Activity() {
         optionsCard.addView(labelTitle)
         labelEdit = labelField("BOOTRIX")
         optionsCard.addView(labelEdit)
-        labelViews = listOf(labelTitle, labelEdit)
+        bypass = check(R.string.bypass, false)
+        verify = check(R.string.verify, true)
+        optionsCard.addView(bypass)
+        optionsCard.addView(verify)
+        // Only a single ISO has these; formatting and Ventoy ask for the scheme alone.
+        flashOnly = listOf(modeTitle, modeSpinner, labelTitle, labelEdit, verify)
 
         stepHint = text("", 13f, p.accent)
         root.addView(stepHint)
@@ -1128,7 +1149,7 @@ class MainActivity : Activity() {
         val haveIso = isoInfo != null
         checksumButton.visibility = if (haveIso && !checksumCard.showing) View.VISIBLE else View.GONE
         lockable.forEach { if (it !is TextView || it is Button) enable(it, !running) }
-        enable(actionGroup, !running && ready)
+        enable(modeStep, !running && ready)
         enable(flashCard, !running && ready)
         // Its stop button must keep working even when the drive has been pulled out.
         if (!running) setEnabledDeep(checksumCard, true)
@@ -1193,7 +1214,8 @@ class MainActivity : Activity() {
         show(partitionBox, task == Task.FORMAT)
         show(fullCheck, task == Task.FORMAT || task == Task.CLEAN)
         show(optionsCard, task == Task.FLASH || task == Task.FORMAT || task == Task.VENTOY)
-        labelViews.forEach { show(it, task == Task.FLASH) }
+        flashOnly.forEach { show(it, task == Task.FLASH) }
+        updateChecks()
         applyState()
         toolHint.text = when (task) {
             Task.CLEAN -> getString(R.string.hint_clean)
@@ -1211,7 +1233,7 @@ class MainActivity : Activity() {
 
     private fun updateChecks() {
         val win = windowsMode()
-        bypass.visibility = if (win) View.VISIBLE else View.GONE
+        bypass.visibility = if (win && selectedTask() == Task.FLASH) View.VISIBLE else View.GONE
     }
 
     private fun render() {
