@@ -1330,6 +1330,8 @@ class MainActivity : Activity() {
         val busy = !running && (deleting || imageCard.computing)
         imageCard.keepScreenOn = busy
         imageButtons.forEach { enable(it, !running && !busy) }
+        // Faded on its own while the drive was busy; enabling the card does not undo that.
+        addButton.alpha = 1f
         if (busy) {
             listOf<View>(usbBox, modeStep, optionsCard, addButton, start).forEach { enable(it, false) }
             setEnabledDeep(imageCard, true)
