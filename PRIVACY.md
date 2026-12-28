@@ -18,7 +18,7 @@ Bootrix has no account, no ads, no analytics and no tracking. The developer does
 
 - To download Ventoy, when you ask for it or when an install needs it: from GitHub, or SourceForge and its mirrors.
 - When you check for a Ventoy or app update: GitHub.
-- When you open the source code, donate or Telegram links, your browser or Telegram takes over.
+- When you open the source code, donate, Telegram or ISO download page links, your browser or Telegram takes over.
 
 These services receive your IP address and ordinary request details, under their own privacy policies. Bootrix sends them nothing from your drive or files.
 
@@ -61,7 +61,7 @@ Bootrix မှာ account၊ ကြော်ငြာ၊ analytics၊ tracking �
 
 - Ventoy download လုပ်ချိန် (သင် နှိပ်သောအခါ သို့ install က လိုအပ်သောအခါ): GitHub သို့ SourceForge နှင့် ၎င်း၏ mirror များ။
 - Ventoy သို့ app update စစ်ချိန်: GitHub။
-- Source code၊ Donate၊ Telegram link နှိပ်လျှင် browser သို့ Telegram က ဆက်လုပ်ပါသည်။
+- Source code၊ Donate၊ Telegram၊ ISO download page link နှိပ်လျှင် browser သို့ Telegram က ဆက်လုပ်ပါသည်။
 
 ထို service များသည် သင့် IP address နှင့် သာမန် request အချက်အလက်ကို ၎င်းတို့၏ privacy policy အရ ရရှိပါသည်။ Bootrix က သင့် drive သို့ ဖိုင်ထဲမှ ဘာမှ မပို့ပါ။
 

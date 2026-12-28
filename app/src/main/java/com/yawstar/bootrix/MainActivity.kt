@@ -1,5 +1,6 @@
 package com.yawstar.bootrix
 
+import android.content.ActivityNotFoundException
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
@@ -107,6 +108,7 @@ class MainActivity : Activity() {
     private var driveInfo = ""
     private var driveSummary: DriveSummary? = null
     private var detailsDialog: Dialog? = null
+    private var helpDialog: Dialog? = null
     private lateinit var driveStatus: TextView
     private lateinit var driveBar: LinearLayout
     private val asked = HashSet<String>()
@@ -257,6 +259,7 @@ class MainActivity : Activity() {
         sheet?.dismiss()
         copyDialog?.dismiss()
         detailsDialog?.dismiss()
+        helpDialog?.dismiss()
         super.onDestroy()
     }
 
@@ -323,6 +326,82 @@ class MainActivity : Activity() {
             b.setPadding(dp(4), 0, dp(4), 0)
             b.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_SP)
             row.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f).apply { if (i > 0) leftMargin = dp(8) })
+        }
+    }
+
+    private fun headerButton(icon: Int, label: Int, onClick: () -> Unit) = ImageButton(this).apply {
+        setImageResource(icon)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        setPadding(dp(11), dp(11), dp(11), dp(11))
+        imageTintList = ColorStateList.valueOf(p.text)
+        contentDescription = getString(label)
+        background = pressable(rounded(p.bg, 24))
+        setOnClickListener { onClick() }
+    }
+
+    /** A picture and a heading, the way the details window starts. */
+    private fun dialogBox(icon: Int, title: Int) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(24), dp(24), dp(24), 0)
+        addView(ImageView(this@MainActivity).apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(p.accent)
+        }, LinearLayout.LayoutParams(dp(28), dp(28)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        addView(text(getString(title), 22f, p.text).apply { typeface = Typeface.DEFAULT_BOLD }, spaced(12))
+    }
+
+    private fun showGuide() {
+        if (helpDialog?.isShowing == true) return
+        val box = dialogBox(R.drawable.ic_guide, R.string.guide)
+        box.addView(text(getString(R.string.guide_text), 14f, p.text).apply {
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setTextIsSelectable(true)
+        }, spaced(12))
+        helpDialog = AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(R.string.got_it, null)
+            .showThemed()
+    }
+
+    /** The makers' own download pages, opened in the browser. */
+    private fun showDownloads() {
+        if (helpDialog?.isShowing == true) return
+        val box = dialogBox(R.drawable.ic_search, R.string.find_iso_title)
+        box.addView(text(getString(R.string.find_iso_note), 14f, p.muted), spaced(8))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        Links.IMAGES.forEach { (name, url) ->
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                background = pressable(rounded(Color.TRANSPARENT, 10))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    helpDialog?.dismiss()
+                    browse(url)
+                }
+            }
+            row.addView(text(name.take(1), 18f, p.on(p.primary)).apply {
+                gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                background = rounded(p.primary, 10)
+            }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(16) })
+            row.addView(text(name, 16f, p.text), LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(text("›", 22f, p.muted))
+            list.addView(row)
+        }
+        box.addView(list, spaced(8))
+        helpDialog = AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton(android.R.string.cancel, null)
+            .showThemed()
+    }
+
+    private fun browse(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: ActivityNotFoundException) {
+            toast(url)
         }
     }
 
@@ -478,17 +557,19 @@ class MainActivity : Activity() {
         val header = LinearLayout(this)
         val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         names.addView(appTitle())
-        names.addView(text("Create. Flash. Boot.  •  v$version", 13f, p.muted))
         header.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
-        val gear = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_settings)
-            imageTintList = ColorStateList.valueOf(p.text)
-            contentDescription = getString(R.string.settings)
-            background = pressable(rounded(p.bg, 24))
-            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
-        }
-        header.addView(gear, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(headerButton(R.drawable.ic_settings, R.string.settings) {
+            startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(header)
+        // Under the title: finding an image to the left, the guide right below the gear.
+        val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        tools.addView(text("Create. Flash. Boot.  •  v$version", 13f, p.muted), LinearLayout.LayoutParams(0, -2, 1f))
+        tools.addView(headerButton(R.drawable.ic_search, R.string.find_iso) { showDownloads() },
+            LinearLayout.LayoutParams(dp(48), dp(48)))
+        tools.addView(headerButton(R.drawable.ic_guide, R.string.guide) { showGuide() },
+            LinearLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(tools)
 
         val usbCard = card(root, R.string.usb_drive)
         deviceSpinner = spinner(emptyList())
