@@ -95,7 +95,7 @@ private val OS_LOGOS = mapOf(
     "nobara" to R.drawable.os_nobara,
     "opensuse" to R.drawable.os_opensuse,
     "parrot" to R.drawable.os_parrot,
-    "popos" to R.drawable.os_popos,
+    "popos" to R.drawable.os_popos, "zorin" to R.drawable.os_zorin,
 )
 /** What Ventoy can start from. */
 private val BOOTABLE = listOf(".iso", ".wim", ".img", ".vhd", ".vhdx", ".efi")
@@ -169,8 +169,8 @@ class MainActivity : Activity() {
     private var isoSize = 0L
     private var sheet: Dialog? = null
     private var warning: Dialog? = null
-    private var checksum: Dialog? = null
     private lateinit var checksumButton: Button
+    private lateinit var checksumCard: ChecksumCard
     private val driveSizes = HashMap<String, Long>()
     private lateinit var status: TextView
     private lateinit var logView: TextView
@@ -279,7 +279,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         unregisterReceiver(receiver)
         warning?.dismiss()
-        checksum?.dismiss()
+        checksumCard.clear()
         sheet?.dismiss()
         copyDialog?.dismiss()
         detailsDialog?.dismiss()
@@ -631,12 +631,16 @@ class MainActivity : Activity() {
         isoText = text(getString(R.string.no_iso), 13f, p.muted).apply { setTextIsSelectable(true) }
         flashCard.addView(isoText)
         flashCard.addView(iconButton(R.string.select_iso, R.drawable.ic_folder, p.primary) { pickIso() }, spaced(8))
-        checksumButton = button(R.string.checksum, p.button) {
-            val uri = isoUri
-            if (uri != null && checksum?.isShowing != true) checksum = ChecksumDialog.show(this, p, uri, isoName)
+        checksumButton = iconButton(R.string.checksum, R.drawable.ic_fingerprint, p.button) {
+            isoUri?.let {
+                checksumCard.start(it)
+                applyState()
+            }
         }
         checksumButton.visibility = View.GONE
         flashCard.addView(checksumButton, spaced(8))
+        checksumCard = ChecksumCard(this, p) { applyState() }
+        flashCard.addView(checksumCard, spaced(8))
         flashCard.addView(text(getString(R.string.write_mode), 12f, p.muted), spaced(12))
         modeSpinner = spinner(
             listOf(getString(R.string.mode_auto), getString(R.string.mode_dd), getString(R.string.mode_windows))
@@ -1122,10 +1126,12 @@ class MainActivity : Activity() {
         val ready = usbReady()
         val flash = actionGroup.checkedRadioButtonId == idFlash
         val haveIso = isoInfo != null
-        checksumButton.visibility = if (haveIso) View.VISIBLE else View.GONE
+        checksumButton.visibility = if (haveIso && !checksumCard.showing) View.VISIBLE else View.GONE
         lockable.forEach { if (it !is TextView || it is Button) enable(it, !running) }
         enable(actionGroup, !running && ready)
         enable(flashCard, !running && ready)
+        // Its stop button must keep working even when the drive has been pulled out.
+        if (!running) setEnabledDeep(checksumCard, true)
         enable(formatCard, !running && ready)
         // With no drive there is nothing to describe or eject; only Refresh is of use.
         val device = selectedDevice()
@@ -1445,12 +1451,14 @@ class MainActivity : Activity() {
         }
         val lower = name.lowercase()
         if (listOf(".iso", ".img", ".gz", ".xz").none { lower.endsWith(it) } || ".tar." in lower) {
+            checksumCard.clear()
             isoUri = null
             isoInfo = null
             isoText.text = getString(R.string.not_iso, name)
             applyState()
             return
         }
+        checksumCard.clear() // the values belonged to the file before
         isoUri = uri
         isoName = name
         isoSystem = null
@@ -1542,6 +1550,8 @@ class MainActivity : Activity() {
         if (FlashState.running) return
         val task = selectedTask()
         val iso = if (task == Task.FLASH) isoUri ?: return else null
+        // Reading the file twice at once would slow down the writing.
+        if (checksumCard.computing) checksumCard.clear()
         val options = FlashOptions(
             mode = WriteMode.values()[modeSpinner.selectedItemPosition],
             scheme = PartitionScheme.values()[schemeSpinner.selectedItemPosition],

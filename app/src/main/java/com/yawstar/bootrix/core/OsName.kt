@@ -17,6 +17,7 @@ object OsName {
         "popos" to word("pop[-_! ]{0,2}os"),
         "mint" to word("linuxmint|mint|lmde"),
         "opensuse" to Regex("opensuse"),
+        "zorin" to Regex("zorin"),
         "ubuntu" to Regex("ubuntu"),
         "debian" to word("debian"),
         "fedora" to word("fedora"),

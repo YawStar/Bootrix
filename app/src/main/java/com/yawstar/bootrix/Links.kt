@@ -24,5 +24,6 @@ object Links {
         Triple("openSUSE", "https://get.opensuse.org/", R.drawable.os_opensuse),
         Triple("Parrot OS", "https://parrotsec.org/download/", R.drawable.os_parrot),
         Triple("Pop!_OS", "https://system76.com/pop/download", R.drawable.os_popos),
+        Triple("Zorin OS", "https://zorin.com/os/download/", R.drawable.os_zorin),
     )
 }
