@@ -125,6 +125,7 @@ class MainActivity : Activity() {
     private lateinit var deviceSpinner: Spinner
     private lateinit var actionGroup: RadioGroup
     private lateinit var flashCard: LinearLayout
+    private lateinit var clearIsoButton: ImageButton
     private lateinit var formatCard: LinearLayout
     private lateinit var isoText: TextView
     /** Everything known about the selected drive, one "Name: value" per line. */
@@ -647,6 +648,14 @@ class MainActivity : Activity() {
         modeStep.addView(actionGroup)
 
         flashCard = card(root, R.string.iso_image, 3)
+        // At the right of the card's heading: drop the chosen file without choosing another.
+        clearIsoButton = headerButton(R.drawable.ic_close, R.string.clear_iso) { clearIso() }.apply {
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            imageTintList = ColorStateList.valueOf(p.muted)
+            background = pressable(rounded(p.card, 18))
+            visibility = View.INVISIBLE
+        }
+        (flashCard.getChildAt(0) as LinearLayout).addView(clearIsoButton, LinearLayout.LayoutParams(dp(36), dp(36)))
         isoText = text(getString(R.string.no_iso), 13f, p.muted).apply { setTextIsSelectable(true) }
         flashCard.addView(isoText)
         flashCard.addView(iconButton(R.string.select_iso, R.drawable.ic_folder, p.primary) { pickIso() }, spaced(8))
@@ -1153,6 +1162,8 @@ class MainActivity : Activity() {
         enable(flashCard, !running && ready)
         // Its stop button must keep working even when the drive has been pulled out.
         if (!running) setEnabledDeep(checksumCard, true)
+        if (!running) clearIsoButton.isEnabled = true
+        clearIsoButton.visibility = if (isoUri != null) View.VISIBLE else View.INVISIBLE
         enable(formatCard, !running && ready)
         // With no drive there is nothing to describe or eject; only Refresh is of use.
         val device = selectedDevice()
@@ -1460,6 +1471,19 @@ class MainActivity : Activity() {
         }
         val uri = data?.data ?: return
         if (requestCode == PICK_ISO && resultCode == RESULT_OK) setIso(uri)
+    }
+
+    /** Back to "nothing chosen". A check of the old file that is still running is ignored. */
+    private fun clearIso() {
+        checksumCard.clear()
+        isoUri = null
+        isoName = ""
+        isoInfo = null
+        isoSystem = null
+        isoSize = 0
+        isoText.text = getString(R.string.no_iso)
+        updateChecks()
+        applyState()
     }
 
     private fun setIso(uri: Uri) {

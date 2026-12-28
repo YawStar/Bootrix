@@ -249,4 +249,5 @@
     <string name="logo_note">Names and logos belong to their owners.</string>
     <string name="choose_mode">Choose mode</string>
     <string name="iso_files">ISO files</string>
+    <string name="clear_iso">Unselect ISO</string>
 </resources>

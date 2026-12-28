@@ -247,4 +247,5 @@
     <string name="logo_note">အမည်နှင့် logo များသည် သက်ဆိုင်ရာ ပိုင်ရှင်များ၏ ပိုင်ဆိုင်မှု ဖြစ်ပါသည်။</string>
     <string name="choose_mode">အမျိုးအစား ရွေးပါ</string>
     <string name="iso_files">ISO ဖိုင်များ</string>
+    <string name="clear_iso">ရွေးထားသော ISO ကို ဖြုတ်ရန်</string>
 </resources>
