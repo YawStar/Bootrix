@@ -15,6 +15,8 @@ object Settings {
     fun theme(c: Context) = prefs(c).getInt("theme", 0).coerceIn(0, THEMES.lastIndex)
     fun language(c: Context) = prefs(c).getInt("language", 0).coerceIn(0, 2) // system, en, my
 
+    fun isoGrid(c: Context) = prefs(c).getInt("isoGrid", 0) == 1
+
     fun set(c: Context, key: String, value: Int) = prefs(c).edit().putInt(key, value).apply()
 
     /** Changes when any choice changes, so that an open screen knows to rebuild. */

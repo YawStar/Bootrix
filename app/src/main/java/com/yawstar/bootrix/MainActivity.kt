@@ -184,10 +184,17 @@ class MainActivity : Activity() {
     private lateinit var ventoyCard: LinearLayout
     private lateinit var usbBox: LinearLayout
     private lateinit var imageList: LinearLayout
+    /** The page that lists the images, while it is open. */
+    private var library: Dialog? = null
+    private lateinit var libraryTile: LinearLayout
+    private lateinit var libraryCount: TextView
+    private var libraryFree: TextView? = null
     private lateinit var imageCard: ChecksumCard
     /** The buttons of the images on a Ventoy drive; off while the drive is in use. */
     private val imageButtons = ArrayList<View>()
     private var shownImages: VentoyContent? = null
+    /** For each image, the view that its checksum card goes under. */
+    private val imageAnchors = HashMap<String, View>()
     /** Drive and file that [imageCard] belongs to. */
     private var checkedImage: Pair<String, String>? = null
     private var deleting = false
@@ -295,6 +302,7 @@ class MainActivity : Activity() {
         warning?.dismiss()
         checksumCard.clear()
         imageCard.clear()
+        library?.dismiss()
         sheet?.dismiss()
         copyDialog?.dismiss()
         detailsDialog?.dismiss()
@@ -694,7 +702,26 @@ class MainActivity : Activity() {
         ventoyList = text("", 13f, p.text)
         ventoyContent.addView(ventoyList, spaced(8))
         imageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        ventoyContent.addView(imageList)
+        // The images have a page of their own: a long list would bury the rest of this screen.
+        libraryCount = text("", 12f, p.muted)
+        libraryTile = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = pressable(rounded(p.button, 12))
+            isClickable = true
+            setOnClickListener { openLibrary() }
+        }
+        libraryTile.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_folder)
+            imageTintList = ColorStateList.valueOf(p.accent)
+        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(14) })
+        libraryTile.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(getString(R.string.iso_library), 16f, p.text).apply { typeface = Typeface.DEFAULT_BOLD })
+            addView(libraryCount)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        libraryTile.addView(text("›", 24f, p.muted))
+        ventoyContent.addView(libraryTile, spaced(8))
         imageCard = ChecksumCard(this, p) { applyState() }
         addButton = iconButton(R.string.add_isos, R.drawable.ic_add_circle, p.primary) { pickFiles() }
         ventoyContent.addView(addButton, spaced(8))
@@ -1076,15 +1103,28 @@ class MainActivity : Activity() {
         // A drive is only "managed" once it has Ventoy; before that the step is installing it.
         ventoyHeading.setText(if (content == null) R.string.install_ventoy else R.string.iso_files)
         ventoyIntro.visibility = if (content == null) View.VISIBLE else View.GONE
-        if (content == null) return closeImageCard() // ejected or pulled out
+        if (content == null) { // ejected or pulled out
+            library?.dismiss()
+            return closeImageCard()
+        }
         // A volume that cannot be read safely is explained instead of offered.
-        addButton.visibility = if (content.problem == null) View.VISIBLE else View.GONE
+        val readable = content.problem == null
+        addButton.visibility = if (readable) View.VISIBLE else View.GONE
+        libraryTile.visibility = if (readable) View.VISIBLE else View.GONE
         val device = selectedDevice()!!.deviceName
         if (checkedImage?.let { (d, f) -> d != device || !content.has(f) } == true) closeImageCard()
-        content.problem?.let { ventoyList.text = it; showImages(null, emptyList()); return }
+        content.problem?.let {
+            ventoyList.text = it
+            library?.dismiss()
+            showImages(null, emptyList())
+            return
+        }
         val images = content.files.filter { f -> !f.isDir && BOOTABLE.any { f.name.lowercase().endsWith(it) } }
-        ventoyList.text = getString(R.string.on_drive, formatSize(content.free)) +
-            if (images.isEmpty()) "\n" + getString(R.string.no_images) else ""
+        val free = getString(R.string.on_drive, formatSize(content.free))
+        ventoyList.text = free
+        libraryCount.text =
+            if (images.isEmpty()) getString(R.string.no_images) else getString(R.string.iso_count, images.size)
+        libraryFree?.text = if (images.isEmpty()) free + "\n" + getString(R.string.no_images) else free
         showImages(content, images)
     }
 
@@ -1093,50 +1133,168 @@ class MainActivity : Activity() {
         checkedImage = null
     }
 
-    /** One row per image, with its checksum card right below the one it belongs to. */
+    /** The full-screen page with the images of the drive, where they are checked and deleted. */
+    private fun openLibrary() {
+        if (FlashState.running || library?.isShowing == true) return
+        val page = object : Dialog(this, if (p.light) R.style.Theme_Bootrix_Light else R.style.Theme_Bootrix) {
+            @Deprecated("Deprecated in Java")
+            override fun onBackPressed() {
+                // Leaving would hide the only button that stops the reading.
+                if (imageCard.computing) toast(getString(R.string.checksum_wait))
+                else @Suppress("DEPRECATION") super.onBackPressed()
+            }
+        }
+        val frame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(p.bg)
+            setPadding(0, dp(8), 0, 0)
+        }
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(64)
+        }
+        val back = headerButton(R.drawable.ic_back, R.string.back) { @Suppress("DEPRECATION") page.onBackPressed() }
+        back.background = pressable(rounded(Color.TRANSPARENT, 24))
+        bar.addView(back, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        bar.addView(
+            text(getString(R.string.iso_library), 22f, p.text).apply { typeface = Typeface.DEFAULT_BOLD },
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        val view = button(R.string.view_list, p.button) {}
+        view.textSize = 13f
+        view.minWidth = dp(96)
+        view.minimumWidth = dp(96)
+        fun name() = if (Settings.isoGrid(this)) label(view, R.string.view_grid, R.drawable.ic_view_grid, p.button)
+        else label(view, R.string.view_list, R.drawable.ic_view_list, p.button)
+        name()
+        view.setOnClickListener {
+            Settings.set(this, "isoGrid", if (Settings.isoGrid(this)) 0 else 1)
+            name()
+            shownImages = null // lay the same files out again
+            applyState()
+        }
+        bar.addView(view, LinearLayout.LayoutParams(-2, dp(40)).apply { rightMargin = dp(12) })
+        frame.addView(bar)
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(24))
+        }
+        val free = text("", 13f, p.muted)
+        libraryFree = free
+        body.addView(free)
+        (imageList.parent as? ViewGroup)?.removeView(imageList)
+        body.addView(imageList, spaced(4))
+        frame.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        page.setContentView(frame)
+        page.window?.apply {
+            setLayout(-1, -1)
+            statusBarColor = p.bg
+            navigationBarColor = p.bg
+            decorView.setBackgroundColor(p.bg)
+            if (Build.VERSION.SDK_INT >= 29) decorView.isForceDarkAllowed = false
+        }
+        page.setOnDismissListener {
+            if (library === page) {
+                library = null
+                libraryFree = null
+            }
+        }
+        library = page
+        shownImages = null
+        applyState()
+        page.show()
+    }
+
+    /** Fills the library as a list or a grid, with the checksum card right below its image. */
     private fun showImages(content: VentoyContent?, images: List<ExFatEntry>) {
         if (content != null && content === shownImages) return
         shownImages = content
+        (imageCard.parent as? ViewGroup)?.removeView(imageCard)
         imageList.removeAllViews()
         imageButtons.clear()
-        images.forEach { image ->
-            val row = LinearLayout(this).apply { setPadding(0, dp(8), 0, 0) }
-            val logo = OsName.of(image.name)?.let { OS_LOGOS[it] }
-            row.addView(ImageView(this).apply {
-                setImageResource(logo ?: R.drawable.ic_disc)
-                if (logo == null) imageTintList = ColorStateList.valueOf(p.muted)
-                else {
-                    background = rounded(Color.parseColor("#F1F5F9"), 8)
-                    setPadding(dp(3), dp(3), dp(3), dp(3))
+        imageAnchors.clear()
+        if (Settings.isoGrid(this)) {
+            images.chunked(2).forEach { pair ->
+                val row = LinearLayout(this)
+                pair.forEachIndexed { i, image ->
+                    row.addView(imageTile(image), LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) leftMargin = dp(10) })
+                    imageAnchors[image.name] = row
                 }
-            }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(12); topMargin = dp(4) })
-            val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            column.addView(text(image.name, 14f, p.text))
-            column.addView(text(formatSize(image.size), 12f, p.muted))
-            val check = iconButton(R.string.checksum_short, R.drawable.ic_fingerprint, p.button) { checkImage(image) }
-            check.textSize = 13f
-            check.setPadding(dp(14), 0, dp(14), 0)
-            column.addView(check, LinearLayout.LayoutParams(-2, dp(40)))
-            row.addView(column, LinearLayout.LayoutParams(0, -2, 1f))
-            val remove = headerButton(R.drawable.ic_delete, R.string.delete) { confirmDelete(image) }.apply {
-                imageTintList = ColorStateList.valueOf(p.danger)
-                background = pressable(rounded(Color.TRANSPARENT, 24))
+                if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(10) })
+                imageList.addView(row, spaced(10))
             }
-            row.addView(remove, LinearLayout.LayoutParams(dp(48), dp(48)))
-            imageList.addView(row)
-            imageButtons.add(check)
-            imageButtons.add(remove)
-            if (checkedImage?.second == image.name) placeImageCard(image.name)
+        } else images.forEach { image ->
+            val row = imageRow(image)
+            imageAnchors[image.name] = row
+            imageList.addView(row, spaced(10))
         }
+        checkedImage?.let { placeImageCard(it.second) }
+    }
+
+    private fun imageLogo(image: ExFatEntry) = ImageView(this).apply {
+        val logo = OsName.of(image.name)?.let { OS_LOGOS[it] }
+        setImageResource(logo ?: R.drawable.ic_disc)
+        if (logo == null) imageTintList = ColorStateList.valueOf(p.muted)
+        else {
+            background = rounded(Color.parseColor("#F1F5F9"), 8)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+    }
+
+    private fun checkButton(image: ExFatEntry) =
+        iconButton(R.string.checksum_short, R.drawable.ic_fingerprint, p.button) { checkImage(image) }.apply {
+            textSize = 12f
+            maxLines = 1
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(10), 0, dp(10), 0)
+            imageButtons.add(this)
+        }
+
+    private fun removeButton(image: ExFatEntry) =
+        headerButton(R.drawable.ic_delete, R.string.delete) { confirmDelete(image) }.apply {
+            imageTintList = ColorStateList.valueOf(p.danger)
+            background = pressable(rounded(Color.TRANSPARENT, 24))
+            imageButtons.add(this)
+        }
+
+    private fun imageRow(image: ExFatEntry) = LinearLayout(this).apply {
+        background = rounded(p.card, 12)
+        setPadding(dp(12), dp(10), dp(4), dp(10))
+        addView(imageLogo(image), LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12); topMargin = dp(4) })
+        val column = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(text(image.name, 14f, p.text))
+        column.addView(text(formatSize(image.size), 12f, p.muted))
+        column.addView(checkButton(image), LinearLayout.LayoutParams(-2, dp(40)))
+        addView(column, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(removeButton(image), LinearLayout.LayoutParams(dp(48), dp(48)))
+    }
+
+    private fun imageTile(image: ExFatEntry) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        background = rounded(p.card, 12)
+        setPadding(dp(10), dp(14), dp(10), dp(8))
+        addView(imageLogo(image), LinearLayout.LayoutParams(dp(56), dp(56)))
+        addView(text(image.name, 13f, p.text).apply {
+            gravity = Gravity.CENTER
+            setLines(3)
+            ellipsize = TextUtils.TruncateAt.END
+        }, spaced(6))
+        addView(text(formatSize(image.size), 12f, p.muted).apply { gravity = Gravity.CENTER })
+        addView(LinearLayout(this@MainActivity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(checkButton(image), LinearLayout.LayoutParams(0, dp(40), 1f))
+            addView(removeButton(image), LinearLayout.LayoutParams(dp(42), dp(42)))
+        }, spaced(4))
     }
 
     private fun placeImageCard(name: String) {
         (imageCard.parent as? ViewGroup)?.removeView(imageCard)
-        // The row of the file, or the end of the list while that row is being built.
-        val rows = shownImages?.files?.filter { f -> !f.isDir && BOOTABLE.any { f.name.lowercase().endsWith(it) } }
-        val index = rows?.indexOfFirst { it.name == name } ?: -1
-        val at = if (index < 0) imageList.childCount else minOf(index + 1, imageList.childCount)
-        imageList.addView(imageCard, at, spaced(6))
+        val anchor = imageAnchors[name] ?: return
+        imageList.addView(imageCard, imageList.indexOfChild(anchor) + 1, spaced(6))
     }
 
     /** Hashes an image where it lies on the drive. */
@@ -1332,8 +1490,9 @@ class MainActivity : Activity() {
         imageButtons.forEach { enable(it, !running && !busy) }
         // Faded on its own while the drive was busy; enabling the card does not undo that.
         addButton.alpha = 1f
+        libraryTile.alpha = 1f
         if (busy) {
-            listOf<View>(usbBox, modeStep, optionsCard, addButton, start).forEach { enable(it, false) }
+            listOf<View>(usbBox, modeStep, optionsCard, libraryTile, addButton, start).forEach { enable(it, false) }
             setEnabledDeep(imageCard, true)
         }
         stepHint.text = when {

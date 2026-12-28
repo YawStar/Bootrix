@@ -273,4 +273,9 @@
     <string name="deleting">Deleting… keep the drive still</string>
     <string name="deleted">%1$s was deleted</string>
     <string name="delete_failed">Could not delete: %1$s</string>
+    <string name="iso_library">ISO files</string>
+    <string name="iso_count">Files: %1$d  ·  tap to open</string>
+    <string name="view_list">List</string>
+    <string name="view_grid">Grid</string>
+    <string name="checksum_wait">Stop the checksum first (✕)</string>
 </resources>

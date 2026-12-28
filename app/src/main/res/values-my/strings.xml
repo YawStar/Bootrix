@@ -271,4 +271,9 @@
     <string name="deleting">ဖျက်နေသည်… drive ကို မလှုပ်ပါနှင့်</string>
     <string name="deleted">%1$s ကို ဖျက်ပြီးပါပြီ</string>
     <string name="delete_failed">ဖျက်၍ မရပါ: %1$s</string>
+    <string name="iso_library">ISO ဖိုင်များ</string>
+    <string name="iso_count">ဖိုင် %1$d ခု  ·  ဖွင့်ရန် နှိပ်ပါ</string>
+    <string name="view_list">List</string>
+    <string name="view_grid">Grid</string>
+    <string name="checksum_wait">Checksum ကို အရင်ရပ်ပါ (✕)</string>
 </resources>

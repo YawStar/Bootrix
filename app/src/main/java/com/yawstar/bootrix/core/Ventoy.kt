@@ -18,6 +18,9 @@ import java.util.zip.GZIPInputStream
  * images are copied to the drive unchanged. The partitioning code here is our own.
  */
 object Ventoy {
+    /** Volume label of the partition that holds the images. */
+    const val DATA_LABEL = "Bootrix"
+
     /** The version this app was tested with. */
     const val VERSION = "1.1.19"
     /** Of its linux.tar.gz, as published with the release. */
@@ -271,9 +274,10 @@ object Ventoy {
             dev.zero(0, FIRST)
             dev.zero(dev.blockCount - FIRST, FIRST)
             dev.zero(data.startLba, 128)
+            // Ventoy finds this partition by its place, not its name, so it can carry ours.
             // Ventoy uses 128 KiB clusters above 32 GB and 32 KiB below.
             val shift = if (device.blockCount / 2097152 > 32) 8 else 6
-            ExFatVolume(dev, data, "Ventoy", shift).finish()
+            ExFatVolume(dev, data, DATA_LABEL, shift).finish()
             progress.checkCancel()
 
             val total = (core.size + files.efi.size).toLong()
