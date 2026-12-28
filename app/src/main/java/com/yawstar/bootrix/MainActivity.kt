@@ -1323,6 +1323,7 @@ class MainActivity : Activity() {
             ErrorKind.BAD_DRIVE -> R.string.err_bad_title to R.string.err_bad
             ErrorKind.VERIFY -> R.string.err_verify_title to R.string.err_bad
             ErrorKind.ISO_READ -> R.string.err_iso_title to R.string.err_iso
+            ErrorKind.DOWNLOAD -> R.string.err_download_title to R.string.err_download
             ErrorKind.OTHER -> R.string.err_other_title to R.string.err_other
         }
         AlertDialog.Builder(this)

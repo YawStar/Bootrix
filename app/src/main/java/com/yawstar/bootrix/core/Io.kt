@@ -35,7 +35,7 @@ interface Progress {
 
 class CancelledException : RuntimeException("Cancelled")
 /** What went wrong, so the app can tell the user what to do about it. */
-enum class ErrorKind { REMOVED, NOT_RESPONDING, WRITE_PROTECTED, MEDIA, BAD_DRIVE, VERIFY, ISO_READ, OTHER }
+enum class ErrorKind { REMOVED, NOT_RESPONDING, WRITE_PROTECTED, MEDIA, BAD_DRIVE, VERIFY, ISO_READ, DOWNLOAD, OTHER }
 
 class BootrixException(message: String, val kind: ErrorKind = ErrorKind.OTHER) : RuntimeException(message)
 

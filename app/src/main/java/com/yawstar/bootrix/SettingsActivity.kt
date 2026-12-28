@@ -2,6 +2,8 @@ package com.yawstar.bootrix
 
 import android.app.Activity
 import com.yawstar.bootrix.core.Progress
+import com.yawstar.bootrix.core.BootrixException
+import com.yawstar.bootrix.core.ErrorKind
 import com.yawstar.bootrix.core.Backup
 import android.provider.DocumentsContract
 import java.text.SimpleDateFormat
@@ -102,7 +104,7 @@ class SettingsActivity : Activity() {
         when (page) {
             HOME -> finish()
             BOOT_KEYS -> if (direct == BOOT_KEYS) finish() else open(GUIDE)
-            GUIDE -> if (direct == GUIDE) finish() else open(ABOUT)
+            GUIDE -> if (direct == GUIDE) finish() else open(HOME)
             LICENSE, PRIVACY -> open(ABOUT)
             else -> open(HOME)
         }
@@ -199,6 +201,9 @@ class SettingsActivity : Activity() {
                 val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
                 entry(body, R.string.battery, getString(if (exempt) R.string.battery_off else R.string.battery_on),
                     R.drawable.ic_battery) { battery(exempt) }
+                section(body, R.string.help)
+                entry(body, R.string.guide, getString(R.string.guide_hint), R.drawable.ic_guide) { open(GUIDE) }
+                entry(body, R.string.boot_keys, getString(R.string.boot_keys_hint), R.drawable.ic_bolt) { open(BOOT_KEYS) }
                 section(body, R.string.about)
                 entry(body, R.string.about, "v${version()}", R.drawable.ic_info) { open(ABOUT) }
             }
@@ -267,9 +272,6 @@ class SettingsActivity : Activity() {
         entry(body, R.string.telegram, Links.TELEGRAM, R.drawable.ic_send) { browse(Links.TELEGRAM) }
         entry(body, R.string.license, "MIT License", R.drawable.ic_license) { open(LICENSE) }
         entry(body, R.string.privacy, getString(R.string.privacy_hint), R.drawable.ic_shield) { open(PRIVACY) }
-        section(body, R.string.help)
-        entry(body, R.string.guide, getString(R.string.guide_hint), R.drawable.ic_guide) { open(GUIDE) }
-        entry(body, R.string.boot_keys, getString(R.string.boot_keys_hint), R.drawable.ic_bolt) { open(BOOT_KEYS) }
     }
 
     /** A searchable table of the keys to press while the PC starts. */
@@ -453,8 +455,17 @@ class SettingsActivity : Activity() {
     }
 
     private fun ventoyDownload() = task {
-        VentoyStore.fetch(applicationContext, progress)
-        status(getString(R.string.vtoy_ready))
+        try {
+            var line = ""
+            VentoyStore.fetch(applicationContext, progress) { host, failed ->
+                line = VentoyStore.sourceLine(this, host, failed)
+                status(line)
+            }
+            status(getString(R.string.vtoy_ready))
+        } catch (e: BootrixException) {
+            if (e.kind != ErrorKind.DOWNLOAD) throw e
+            status(getString(R.string.err_download) + "\n\n" + e.message)
+        }
     }
 
     private fun ventoyPick() {

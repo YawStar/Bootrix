@@ -262,4 +262,8 @@
     <string name="choose_brand_title">Choose your PC brand</string>
     <string name="skip_verify_file">Skip verify</string>
     <string name="install_ventoy">Install Ventoy</string>
+    <string name="vtoy_from">Downloading from %1$s…</string>
+    <string name="vtoy_retry">Could not download from %1$s. Trying %2$s…</string>
+    <string name="err_download_title">Cannot download Ventoy</string>
+    <string name="err_download">GitHub and SourceForge could not be reached. Check the internet connection, turn on a VPN and try again. You can also choose a downloaded file in Settings → Ventoy.</string>
 </resources>

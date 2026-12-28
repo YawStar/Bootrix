@@ -260,4 +260,8 @@
     <string name="choose_brand_title">PC brand ရွေးပါ</string>
     <string name="skip_verify_file">Verify ကျော်မည်</string>
     <string name="install_ventoy">Ventoy ထည့်ရန်</string>
+    <string name="vtoy_from">%1$s မှ download လုပ်နေပါသည်…</string>
+    <string name="vtoy_retry">%1$s မှ download မရပါ။ %2$s မှ ထပ်ကြိုးစားနေပါသည်…</string>
+    <string name="err_download_title">Ventoy download မရပါ</string>
+    <string name="err_download">GitHub နှင့် SourceForge နှစ်ခုလုံးမှ မရပါ။ Internet စစ်ပြီး VPN ဖွင့်၍ ထပ်စမ်းပါ။ Download ပြီးသား ဖိုင်ကို Settings → Ventoy တွင် ရွေးနိုင်ပါသည်။</string>
 </resources>

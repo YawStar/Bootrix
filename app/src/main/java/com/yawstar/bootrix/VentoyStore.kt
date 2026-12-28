@@ -35,8 +35,15 @@ object VentoyStore {
 
     fun delete(c: Context) = synchronized(lock) { dir(c).listFiles()?.forEach { it.delete() } }
 
-    fun fetch(c: Context, progress: Progress): File =
-        synchronized(lock) { Ventoy.fetch(dir(c), progress, selected(c)) }
+    fun fetch(c: Context, progress: Progress, source: (String, String?) -> Unit = { _, _ -> }): File =
+        synchronized(lock) { Ventoy.fetch(dir(c), progress, selected(c), source = source) }
+
+    /** The line shown when the download moves to [host]; [c] supplies the app's language. */
+    fun sourceLine(c: Context, host: String, failed: String?): String {
+        fun name(h: String) = when { "github" in h -> "GitHub"; "sourceforge" in h -> "SourceForge"; else -> h }
+        return if (failed == null) c.getString(R.string.vtoy_from, name(host))
+        else c.getString(R.string.vtoy_retry, name(failed), name(host))
+    }
 
     fun import(c: Context, input: InputStream, progress: Progress) = synchronized(lock) {
         Ventoy.import(input, dir(c), listOf(selected(c), Ventoy.TESTED).distinctBy { it.sha256 }, progress)

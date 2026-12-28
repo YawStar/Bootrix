@@ -59,12 +59,16 @@ object Ventoy {
     }
 
     /** Copies [input] to [out], refusing anything far larger than a Ventoy archive. */
-    private fun save(input: InputStream, out: File, total: Long, stage: String, progress: Progress) {
+    private fun save(
+        input: InputStream, out: File, total: Long, stage: String, progress: Progress,
+        deadline: Long = Long.MAX_VALUE
+    ) {
         out.outputStream().use { o ->
             val buf = ByteArray(1 shl 16)
             var done = 0L
             while (true) {
                 progress.checkCancel()
+                if (System.nanoTime() > deadline) throw IOException("too slow, gave up after 10 minutes")
                 val n = input.read(buf)
                 if (n < 0) break
                 o.write(buf, 0, n)
@@ -84,24 +88,37 @@ object Ventoy {
         return target
     }
 
-    /** Returns the verified archive, downloading it into [dir] unless it is already there. */
+    /**
+     * Returns the verified archive, downloading it into [dir] unless it is already there.
+     * [source] is told which server is tried next and which one has just failed.
+     */
     fun fetch(
-        dir: File, progress: Progress, release: Release = TESTED, urls: List<String> = urls(release.version)
+        dir: File, progress: Progress, release: Release = TESTED, urls: List<String> = urls(release.version),
+        source: (host: String, failed: String?) -> Unit = { _, _ -> }
     ): File {
         val target = File(dir, fileName(release.version))
         if (target.isFile && sha256(target) == release.sha256) return target
         val part = File(dir, "download.part")
         var problem = ""
+        var failed: String? = null
         for (url in urls) {
+            progress.checkCancel()
+            val host = URL(url).host
+            source(host, failed)
+            progress.update("Downloading Ventoy", 0, 0) // shown while the server has not answered yet
             try {
                 val link = URL(url).openConnection()
-                link.connectTimeout = 20_000
-                link.readTimeout = 30_000
+                // A server that stays silent this long is given up on.
+                link.connectTimeout = 15_000
+                link.readTimeout = 20_000
                 link.setRequestProperty("User-Agent", "Bootrix")
                 if (link is HttpURLConnection && link.responseCode != 200)
                     throw IOException("HTTP ${link.responseCode}")
                 link.getInputStream().use {
-                    save(it, part, link.contentLength.toLong(), "Downloading Ventoy", progress)
+                    save(
+                        it, part, link.contentLength.toLong(), "Downloading Ventoy", progress,
+                        System.nanoTime() + 600_000_000_000L
+                    )
                 }
                 if (sha256(part) == release.sha256) return keep(part, dir, release.version)
                 problem = "a file failed the SHA-256 check"
@@ -110,12 +127,10 @@ object Ventoy {
             } finally {
                 part.delete()
             }
-            progress.log("Ventoy download failed from ${URL(url).host}: $problem")
+            progress.log("Ventoy download failed from $host: $problem")
+            failed = host
         }
-        throw BootrixException(
-            "Cannot download Ventoy ($problem). Check the internet connection, try a VPN, " +
-                "or choose the file yourself in Settings → Ventoy"
-        )
+        throw BootrixException("Cannot download Ventoy ($problem)", ErrorKind.DOWNLOAD)
     }
 
     /** Takes an archive the user got some other way; only a known checksum is accepted. */
