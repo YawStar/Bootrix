@@ -283,4 +283,15 @@
     <string name="usage_other">Other</string>
     <string name="usage_iso">ISO</string>
     <string name="usage_free">Free</string>
+    <string name="boot_theme">Boot menu theme</string>
+    <string name="theme_default">Ventoy default</string>
+    <string name="theme_default_hint">No theme: Ventoy\'s built-in menu.</string>
+    <string name="theme_custom">Custom theme</string>
+    <string name="theme_custom_note">This drive has a theme set by something else. Applying replaces that setting.</string>
+    <string name="theme_hint">What the boot menu of this drive looks like on a PC.</string>
+    <string name="theme_current">Current</string>
+    <string name="theme_apply">Apply</string>
+    <string name="theme_writing">Writing… keep the drive still</string>
+    <string name="theme_written">Theme written to the drive.</string>
+    <string name="theme_failed">Could not write the theme: %1$s</string>
 </resources>

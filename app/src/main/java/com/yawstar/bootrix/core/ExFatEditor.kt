@@ -502,7 +502,7 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
         }
         val at = slot * 32
         root.fill(0, at, at + records * 32)
-        entrySet(at, name, size, taken.firstOrNull() ?: 0, contiguous && taken.isNotEmpty())
+        entrySet(root, at, name, size, taken.firstOrNull() ?: 0, contiguous && taken.isNotEmpty())
 
         val bitmapSectors = sortedSetOf<Int>()
         for (c in taken + extraDir) {
@@ -530,17 +530,17 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
         dev.flush()
     }
 
-    private fun entrySet(at: Int, name: String, size: Long, first: Int, contiguous: Boolean) {
+    private fun entrySet(dir: ByteArray, at: Int, name: String, size: Long, first: Int, contiguous: Boolean, attr: Int = 0x20) {
         val records = 2 + (name.length + 14) / 15
         val stamp: Long = Calendar.getInstance().let {
             (((it.get(Calendar.YEAR) - 1980).toLong() shl 25) or ((it.get(Calendar.MONTH) + 1).toLong() shl 21) or
                 (it.get(Calendar.DAY_OF_MONTH).toLong() shl 16) or (it.get(Calendar.HOUR_OF_DAY).toLong() shl 11) or
                 (it.get(Calendar.MINUTE).toLong() shl 5) or (it.get(Calendar.SECOND) / 2).toLong())
         }
-        root.put8(at, 0x85)
-        root.put8(at + 1, records - 1)
-        root.put16(at + 4, 0x20)
-        root.put32(at + 8, stamp); root.put32(at + 12, stamp); root.put32(at + 16, stamp)
+        dir.put8(at, 0x85)
+        dir.put8(at + 1, records - 1)
+        dir.put16(at + 4, attr)
+        dir.put32(at + 8, stamp); dir.put32(at + 12, stamp); dir.put32(at + 16, stamp)
         var hash = 0
         for (ch in upper(name)) {
             val u = ch.code
@@ -548,24 +548,225 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
             hash = (((hash and 1) shl 15) + (hash shr 1) + (u shr 8)) and 0xFFFF
         }
         val s = at + 32
-        root.put8(s, 0xC0)
-        root.put8(s + 1, if (contiguous) 3 else 1)
-        root.put8(s + 3, name.length)
-        root.put16(s + 4, hash)
-        root.put64(s + 8, size)
-        root.put32(s + 20, first.toLong())
-        root.put64(s + 24, size)
+        dir.put8(s, 0xC0)
+        dir.put8(s + 1, if (contiguous) 3 else 1)
+        dir.put8(s + 3, name.length)
+        dir.put16(s + 4, hash)
+        dir.put64(s + 8, size)
+        dir.put32(s + 20, first.toLong())
+        dir.put64(s + 24, size)
         name.forEachIndexed { i, ch ->
             val e = at + 64 + i / 15 * 32
-            root.put8(e, 0xC1)
-            root.put16(e + 2 + i % 15 * 2, ch.code)
+            dir.put8(e, 0xC1)
+            dir.put16(e + 2 + i % 15 * 2, ch.code)
         }
         var sum = 0
         for (i in 0 until records * 32) {
             if (i == 2 || i == 3) continue
-            sum = (((sum and 1) shl 15) + (sum shr 1) + (root[at + i].toInt() and 0xFF)) and 0xFFFF
+            sum = (((sum and 1) shl 15) + (sum shr 1) + (dir[at + i].toInt() and 0xFF)) and 0xFFFF
         }
-        root.put16(at + 2, sum)
+        dir.put16(at + 2, sum)
+    }
+
+    // ---- small files below the root folder (boot menu settings) ----
+
+    /** A folder held in memory with the clusters it lives in. */
+    private class Folder(var data: ByteArray, val clusters: List<Int>, val isRoot: Boolean)
+
+    /** An entry set of a folder. */
+    private class Item(val at: Int, val records: Int, val isDir: Boolean, val first: Int, val size: Long,
+        val contiguous: Boolean)
+
+    private fun rootFolder() = Folder(root, rootClusters, true)
+
+    private fun item(folder: Folder, name: String): Item? {
+        val wanted = upper(name)
+        val dir = folder.data
+        forEntries(dir) { at ->
+            if (dir.u8(at) != 0x85) return@forEntries
+            val extra = dir.u8(at + 1)
+            val s = at + 32
+            if (extra < 2 || at + (extra + 1) * 32 > dir.size || dir.u8(s) != 0xC0) return@forEntries
+            val own = StringBuilder()
+            for (i in 0 until dir.u8(s + 3)) {
+                val e = at + 64 + i / 15 * 32
+                if (e + 32 > at + (extra + 1) * 32) break
+                own.append(dir.le16(e + 2 + i % 15 * 2).toChar())
+            }
+            if (upper(own.toString()) == wanted) return Item(at, extra + 1, dir.le16(at + 4) and 0x10 != 0,
+                dir.le32(s + 20).toInt(), dir.le64(s + 24), dir.u8(s + 1) and 2 != 0)
+        }
+        return null
+    }
+
+    private fun clustersOf(item: Item): List<Int> {
+        if (item.first < 2 || item.size <= 0) return emptyList()
+        val out = chain(item.first, item.contiguous, clustersFor(item.size))
+        if (out.size < clustersFor(item.size)) throw damaged("a file or folder is cut short")
+        return out
+    }
+
+    private fun child(folder: Folder, item: Item): Folder {
+        if (!item.isDir) throw damaged("a file is where a folder should be")
+        val clusters = clustersOf(item)
+        if (clusters.isEmpty()) throw damaged("a folder has no space")
+        return Folder(load(clusters), clusters, false)
+    }
+
+    /** The content of the file at [path] such as "/ventoy/ventoy.json", or null if there is none. */
+    fun read(path: String, limit: Int): ByteArray? {
+        val parts = path.split('/').filter { it.isNotEmpty() }
+        var folder = rootFolder()
+        for (name in parts.dropLast(1)) folder = child(folder, item(folder, name) ?: return null)
+        val file = item(folder, parts.last()) ?: return null
+        if (file.isDir || file.size > limit) throw BootrixException("Cannot read $path from the drive")
+        val clusters = clustersOf(file)
+        val all = ByteArray((clusters.size * clusterBytes).toInt())
+        clusters.forEachIndexed { i, c -> dev.read(lba(c), all, (i * clusterBytes).toInt(), spc) }
+        return all.copyOf(file.size.toInt())
+    }
+
+    /**
+     * Writes [bytes] to [path], making the folders on the way. A file that is there
+     * already is replaced: its new content is complete before the name points to it.
+     */
+    fun put(path: String, bytes: ByteArray) {
+        val parts = path.split('/').filter { it.isNotEmpty() }
+        val wasDirty = boot.u8(106) and 2 != 0
+        setDirty(true)
+        try {
+            var folder = rootFolder()
+            for (name in parts.dropLast(1)) {
+                val found = item(folder, name)
+                folder = if (found != null) child(folder, found) else makeFolder(folder, name)
+            }
+            store(folder, parts.last(), bytes)
+            writePercent()
+        } finally {
+            setDirty(wasDirty)
+        }
+    }
+
+    /** Puts [content] into free clusters and marks them as taken. */
+    private fun allocate(content: ByteArray): Pair<List<Int>, Boolean> {
+        val taken = pick(clustersFor(content.size.toLong()).toInt())
+        val contiguous = runs(taken).size <= 1
+        val cluster = ByteArray(clusterBytes.toInt())
+        taken.forEachIndexed { i, c ->
+            cluster.fill(0)
+            val from = (i * clusterBytes).toInt()
+            content.copyInto(cluster, 0, from, minOf(content.size, from + cluster.size))
+            dev.write(lba(c), cluster, 0, spc)
+        }
+        dev.flush()
+        val fatSectors = sortedSetOf<Int>()
+        val bitmapSectors = sortedSetOf<Int>()
+        taken.forEachIndexed { i, c ->
+            used[c] = true
+            val bit = (c - 2) / 8
+            bitmap[bit] = (bitmap[bit].toInt() or (1 shl ((c - 2) % 8))).toByte()
+            bitmapSectors.add(bit / 512)
+            if (!contiguous) {
+                fat[c] = if (i == taken.lastIndex) -1 else taken[i + 1]
+                fatSectors.add(c / 128)
+            }
+        }
+        writeFat(fatSectors)
+        writeBitmap(bitmapSectors)
+        dev.flush()
+        return taken to contiguous
+    }
+
+    private fun release(clusters: List<Int>, contiguous: Boolean) {
+        val fatSectors = sortedSetOf<Int>()
+        val bitmapSectors = sortedSetOf<Int>()
+        for (c in clusters) {
+            used[c] = false
+            val bit = (c - 2) / 8
+            bitmap[bit] = (bitmap[bit].toInt() and (1 shl ((c - 2) % 8)).inv()).toByte()
+            bitmapSectors.add(bit / 512)
+            if (!contiguous) {
+                fat[c] = 0
+                fatSectors.add(c / 128)
+            }
+        }
+        writeFat(fatSectors)
+        writeBitmap(bitmapSectors)
+        dev.flush()
+    }
+
+    private fun writeRecords(folder: Folder, at: Int, records: Int) {
+        val perCluster = clusterBytes.toInt()
+        for (s in at / 512..(at + records * 32 - 1) / 512) {
+            dev.write(lba(folder.clusters[s * 512 / perCluster]) + s % spc, folder.data, s * 512, 1)
+        }
+        dev.flush()
+    }
+
+    /** Where [records] unused entries start in [folder]; the root folder grows if it has to. */
+    private fun room(folder: Folder, records: Int): Int {
+        val dir = folder.data
+        var run = 0
+        var ended = false
+        for (i in 0 until dir.size / 32) {
+            val type = dir.u8(i * 32)
+            if (type == 0) ended = true
+            run = if (ended || type < 0x80) run + 1 else 0
+            if (run == records) return (i - records + 1) * 32
+        }
+        if (!folder.isRoot) throw BootrixException("A folder on the drive is full")
+        val extra = pick(1)[0]
+        val blank = ByteArray(clusterBytes.toInt())
+        dev.write(lba(extra), blank, 0, spc)
+        used[extra] = true
+        val bit = (extra - 2) / 8
+        bitmap[bit] = (bitmap[bit].toInt() or (1 shl ((extra - 2) % 8))).toByte()
+        val last = rootClusters.last()
+        fat[extra] = -1
+        fat[last] = extra
+        writeFat(sortedSetOf(extra / 128, last / 128))
+        writeBitmap(listOf(bit / 512))
+        dev.flush()
+        rootClusters.add(extra)
+        root = root.copyOf(root.size + blank.size)
+        folder.data = root
+        return (dir.size / 32 - run) * 32
+    }
+
+    private fun link(folder: Folder, name: String, size: Long, taken: List<Int>, contiguous: Boolean, attr: Int) {
+        val records = 2 + (name.length + 14) / 15
+        val at = room(folder, records)
+        folder.data.fill(0, at, at + records * 32)
+        entrySet(folder.data, at, name, size, taken.firstOrNull() ?: 0, contiguous && taken.isNotEmpty(), attr)
+        writeRecords(folder, at, records)
+    }
+
+    private fun makeFolder(parent: Folder, name: String): Folder {
+        val blank = ByteArray(clusterBytes.toInt())
+        val (taken, contiguous) = allocate(blank)
+        link(parent, name, clusterBytes, taken, contiguous, 0x10)
+        if (parent.isRoot) files.add(ExFatEntry(name, clusterBytes, true))
+        return Folder(blank, taken, false)
+    }
+
+    private fun store(folder: Folder, name: String, bytes: ByteArray) {
+        val old = item(folder, name)
+        if (old != null && old.isDir) throw damaged("a folder is where a file should be")
+        val (taken, contiguous) = allocate(bytes)
+        if (old == null) {
+            link(folder, name, bytes.size.toLong(), taken, contiguous, 0x20)
+            if (folder.isRoot) files.add(ExFatEntry(name, bytes.size.toLong(), false))
+            return
+        }
+        val previous = clustersOf(old)
+        // The same name needs the same records, so the entry is rewritten where it is.
+        val dir = folder.data
+        dir.fill(0, old.at, old.at + old.records * 32)
+        entrySet(dir, old.at, name, bytes.size.toLong(), taken.firstOrNull() ?: 0, contiguous && taken.isNotEmpty())
+        // Records that the old entry had and the new one does not need are marked unused.
+        for (i in 2 + (name.length + 14) / 15 until old.records) dir.put8(old.at + i * 32, 0x40)
+        writeRecords(folder, old.at, old.records)
+        release(previous, old.contiguous)
     }
 
     companion object {

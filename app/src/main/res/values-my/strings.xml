@@ -281,4 +281,15 @@
     <string name="usage_other">အခြား</string>
     <string name="usage_iso">ISO</string>
     <string name="usage_free">အလွတ်</string>
+    <string name="boot_theme">Boot menu theme</string>
+    <string name="theme_default">Ventoy မူရင်း</string>
+    <string name="theme_default_hint">Theme မသုံးဘဲ Ventoy ၏ မူရင်း menu။</string>
+    <string name="theme_custom">အခြား theme</string>
+    <string name="theme_custom_note">ဤ drive တွင် အခြားနေရာမှ ထည့်ထားသော theme ရှိသည်။ Apply လုပ်လျှင် ထို setting ကို အစားထိုးမည်။</string>
+    <string name="theme_hint">PC တွင် boot လုပ်သောအခါ ဤ drive ၏ menu ပုံစံ။</string>
+    <string name="theme_current">လက်ရှိ</string>
+    <string name="theme_apply">အသုံးပြုမည်</string>
+    <string name="theme_writing">ရေးနေသည်… drive ကို မလှုပ်ပါနှင့်</string>
+    <string name="theme_written">Theme ကို drive ထဲ ရေးပြီးပါပြီ။</string>
+    <string name="theme_failed">Theme ရေး၍ မရပါ: %1$s</string>
 </resources>

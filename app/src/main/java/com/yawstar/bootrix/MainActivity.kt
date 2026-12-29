@@ -1,5 +1,7 @@
 package com.yawstar.bootrix
 
+import com.yawstar.bootrix.core.VentoyTheme
+import com.yawstar.bootrix.core.BootTheme
 import android.content.ActivityNotFoundException
 import android.Manifest
 import android.app.Activity
@@ -80,6 +82,18 @@ private const val ACTION_PERMISSION = "com.yawstar.bootrix.USB_PERMISSION"
 private const val PICK_ISO = 1
 private const val PICK_FILES = 2
 private val SUCCESS = Color.parseColor("#22C55E")
+private val THEME_PREVIEWS = mapOf(
+    "yawstar" to R.drawable.theme_preview_yawstar,
+    "midnight" to R.drawable.theme_preview_midnight,
+    "terminal" to R.drawable.theme_preview_terminal
+)
+/** Background and selection bar of each theme. */
+private val THEME_ART = mapOf(
+    "yawstar" to (R.raw.theme_yawstar_bg to R.raw.theme_yawstar_select),
+    "midnight" to (R.raw.theme_midnight_bg to R.raw.theme_midnight_select),
+    "terminal" to (R.raw.theme_terminal_bg to R.raw.theme_terminal_select)
+)
+
 private val OS_LOGOS = mapOf(
     "windows" to R.drawable.os_windows,
     "ubuntu" to R.drawable.os_ubuntu,
@@ -104,7 +118,11 @@ private const val VERIFYING = "Verifying" // stage name used by the core engine
 private const val ACTION_INFO_PERMISSION = "com.yawstar.bootrix.USB_INFO_PERMISSION"
 
 /** What is on a drive that already has Ventoy. */
-private class VentoyContent(val files: List<ExFatEntry>, val free: Long, val total: Long, val problem: String? = null) {
+private class VentoyContent(
+    val files: List<ExFatEntry>, val free: Long, val total: Long, val problem: String? = null,
+    /** What [VentoyTheme.current] says: "" for Ventoy's own menu. */
+    val theme: String = ""
+) {
     fun has(name: String) = files.any { it.name.equals(name, ignoreCase = true) }
 }
 
@@ -188,6 +206,11 @@ class MainActivity : Activity() {
     private var library: Dialog? = null
     private lateinit var libraryTile: LinearLayout
     private lateinit var libraryCount: TextView
+    private lateinit var themeTile: LinearLayout
+    private lateinit var themeName: TextView
+    private var themePage: Dialog? = null
+    /** Brings the open theme page up to date with the drive. */
+    private var themeRefresh: (() -> Unit)? = null
     private var libraryUsage: LinearLayout? = null
     private lateinit var imageCard: ChecksumCard
     /** The buttons of the images on a Ventoy drive; off while the drive is in use. */
@@ -197,7 +220,7 @@ class MainActivity : Activity() {
     private val imageAnchors = HashMap<String, View>()
     /** Drive and file that [imageCard] belongs to. */
     private var checkedImage: Pair<String, String>? = null
-    private var deleting = false
+    private var writing = false
     private lateinit var ventoyHeading: TextView
     private lateinit var ventoyIntro: TextView
     private lateinit var detailsButton: Button
@@ -303,6 +326,7 @@ class MainActivity : Activity() {
         checksumCard.clear()
         imageCard.clear()
         library?.dismiss()
+        themePage?.dismiss()
         sheet?.dismiss()
         copyDialog?.dismiss()
         detailsDialog?.dismiss()
@@ -704,24 +728,11 @@ class MainActivity : Activity() {
         imageList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         // The images have a page of their own: a long list would bury the rest of this screen.
         libraryCount = text("", 12f, p.muted)
-        libraryTile = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = pressable(rounded(p.button, 12))
-            isClickable = true
-            setOnClickListener { openLibrary() }
-        }
-        libraryTile.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_folder)
-            imageTintList = ColorStateList.valueOf(p.accent)
-        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(14) })
-        libraryTile.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(text(getString(R.string.iso_library), 16f, p.text).apply { typeface = Typeface.DEFAULT_BOLD })
-            addView(libraryCount)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        libraryTile.addView(text("›", 24f, p.muted))
+        libraryTile = pageTile(R.drawable.ic_folder, R.string.iso_library, libraryCount) { openLibrary() }
         ventoyContent.addView(libraryTile, spaced(8))
+        themeName = text("", 12f, p.muted)
+        themeTile = pageTile(R.drawable.ic_palette, R.string.boot_theme, themeName) { openThemes() }
+        ventoyContent.addView(themeTile, spaced(8))
         imageCard = ChecksumCard(this, p) { applyState() }
         addButton = iconButton(R.string.add_isos, R.drawable.ic_add_circle, p.primary) { pickFiles() }
         ventoyContent.addView(addButton, spaced(8))
@@ -1105,17 +1116,22 @@ class MainActivity : Activity() {
         ventoyIntro.visibility = if (content == null) View.VISIBLE else View.GONE
         if (content == null) { // ejected or pulled out
             library?.dismiss()
+            themePage?.dismiss()
             return closeImageCard()
         }
         // A volume that cannot be read safely is explained instead of offered.
         val readable = content.problem == null
         addButton.visibility = if (readable) View.VISIBLE else View.GONE
         libraryTile.visibility = if (readable) View.VISIBLE else View.GONE
+        themeTile.visibility = libraryTile.visibility
+        themeName.text = themeTitle(content.theme)
+        themeRefresh?.invoke()
         val device = selectedDevice()!!.deviceName
         if (checkedImage?.let { (d, f) -> d != device || !content.has(f) } == true) closeImageCard()
         content.problem?.let {
             ventoyList.text = it
             library?.dismiss()
+            themePage?.dismiss()
             showImages(null, emptyList())
             return
         }
@@ -1172,15 +1188,33 @@ class MainActivity : Activity() {
         checkedImage = null
     }
 
-    /** The full-screen page with the images of the drive, where they are checked and deleted. */
-    private fun openLibrary() {
-        if (FlashState.running || library?.isShowing == true) return
-        val page = object : Dialog(this, if (p.light) R.style.Theme_Bootrix_Light else R.style.Theme_Bootrix) {
+    /** A row of the Ventoy card that opens a page of its own. */
+    private fun pageTile(icon: Int, title: Int, detail: TextView, onClick: () -> Unit) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = pressable(rounded(p.button, 12))
+        isClickable = true
+        setOnClickListener { onClick() }
+        addView(ImageView(this@MainActivity).apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(p.accent)
+        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(14) })
+        addView(LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(getString(title), 16f, p.text).apply { typeface = Typeface.DEFAULT_BOLD })
+            addView(detail)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(text("›", 24f, p.muted))
+    }
+
+    /** An empty full-screen page with a back arrow; [bar] takes more controls. */
+    private class Page(val dialog: Dialog, val frame: LinearLayout, val bar: LinearLayout, val back: () -> Unit)
+
+    private fun fullPage(title: Int, canLeave: () -> Boolean): Page {
+        val dialog = object : Dialog(this, if (p.light) R.style.Theme_Bootrix_Light else R.style.Theme_Bootrix) {
             @Deprecated("Deprecated in Java")
             override fun onBackPressed() {
-                // Leaving would hide the only button that stops the reading.
-                if (imageCard.computing) toast(getString(R.string.checksum_wait))
-                else @Suppress("DEPRECATION") super.onBackPressed()
+                if (canLeave()) @Suppress("DEPRECATION") super.onBackPressed()
             }
         }
         val frame = LinearLayout(this).apply {
@@ -1192,13 +1226,37 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(64)
         }
-        val back = headerButton(R.drawable.ic_back, R.string.back) { @Suppress("DEPRECATION") page.onBackPressed() }
+        val leave = { @Suppress("DEPRECATION") dialog.onBackPressed() }
+        val back = headerButton(R.drawable.ic_back, R.string.back) { leave() }
         back.background = pressable(rounded(Color.TRANSPARENT, 24))
         bar.addView(back, LinearLayout.LayoutParams(dp(48), dp(48)).apply { leftMargin = dp(8); rightMargin = dp(8) })
         bar.addView(
-            text(getString(R.string.iso_library), 22f, p.text).apply { typeface = Typeface.DEFAULT_BOLD },
+            text(getString(title), 22f, p.text).apply { typeface = Typeface.DEFAULT_BOLD },
             LinearLayout.LayoutParams(0, -2, 1f)
         )
+        frame.addView(bar)
+        dialog.setContentView(frame)
+        dialog.window?.apply {
+            setLayout(-1, -1)
+            statusBarColor = p.bg
+            navigationBarColor = p.bg
+            decorView.setBackgroundColor(p.bg)
+            if (Build.VERSION.SDK_INT >= 29) decorView.isForceDarkAllowed = false
+        }
+        return Page(dialog, frame, bar, leave)
+    }
+
+    /** The full-screen page with the images of the drive, where they are checked and deleted. */
+    private fun openLibrary() {
+        if (FlashState.running || library?.isShowing == true) return
+        val built = fullPage(R.string.iso_library) {
+            // Leaving would hide the only button that stops the reading.
+            if (imageCard.computing) toast(getString(R.string.checksum_wait))
+            !imageCard.computing
+        }
+        val page = built.dialog
+        val frame = built.frame
+        val bar = built.bar
         val view = button(R.string.view_list, p.button) {}
         view.textSize = 13f
         view.minWidth = dp(96)
@@ -1213,7 +1271,6 @@ class MainActivity : Activity() {
             applyState()
         }
         bar.addView(view, LinearLayout.LayoutParams(-2, dp(40)).apply { rightMargin = dp(12) })
-        frame.addView(bar)
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1230,14 +1287,6 @@ class MainActivity : Activity() {
         body.addView(imageList, spaced(4))
         frame.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        page.setContentView(frame)
-        page.window?.apply {
-            setLayout(-1, -1)
-            statusBarColor = p.bg
-            navigationBarColor = p.bg
-            decorView.setBackgroundColor(p.bg)
-            if (Build.VERSION.SDK_INT >= 29) decorView.isForceDarkAllowed = false
-        }
         page.setOnDismissListener {
             if (library === page) {
                 library = null
@@ -1248,6 +1297,125 @@ class MainActivity : Activity() {
         shownImages = null
         applyState()
         page.show()
+    }
+
+    private fun themeTitle(id: String) = when (id) {
+        "" -> getString(R.string.theme_default)
+        VentoyTheme.CUSTOM -> getString(R.string.theme_custom)
+        else -> VentoyTheme.ALL.first { it.id == id }.title
+    }
+
+    private fun content() = selectedDevice()?.let { ventoyDrives[it.deviceName] }
+
+    /** The boot menu themes, with a picture of each and a button that writes the chosen one. */
+    private fun openThemes() {
+        if (FlashState.running || writing || themePage?.isShowing == true) return
+        var chosen = content()?.theme ?: return
+        val built = fullPage(R.string.boot_theme) {
+            if (writing) toast(getString(R.string.theme_writing))
+            !writing
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(16))
+        }
+        body.addView(text(getString(R.string.theme_hint), 13f, p.muted))
+        if (chosen == VentoyTheme.CUSTOM) body.addView(text(getString(R.string.theme_custom_note), 13f, p.warn))
+
+        val apply = button(R.string.theme_apply, p.primary) {}
+        val rows = LinkedHashMap<String, Pair<RadioButton, TextView>>()
+        fun refresh() {
+            val current = content()?.theme ?: return
+            rows.forEach { (id, row) ->
+                row.first.isChecked = id == chosen
+                row.second.visibility = if (id == current) View.VISIBLE else View.GONE
+            }
+            apply.setText(if (writing) R.string.theme_writing else R.string.theme_apply)
+            enable(apply, !writing && chosen != current && chosen != VentoyTheme.CUSTOM)
+        }
+        (listOf<BootTheme?>(null) + VentoyTheme.ALL).forEach { theme ->
+            val id = theme?.id ?: ""
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = pressable(rounded(p.card, 12))
+                setPadding(dp(12), dp(8), dp(12), dp(12))
+                isClickable = true
+                setOnClickListener {
+                    if (!writing) {
+                        chosen = id
+                        refresh()
+                    }
+                }
+            }
+            val radio = RadioButton(this).apply {
+                text = themeTitle(id)
+                textSize = 16f
+                setTextColor(p.text)
+                buttonTintList = ColorStateList.valueOf(p.accent)
+                isClickable = false // the whole card chooses
+            }
+            val mark = text(getString(R.string.theme_current), 12f, p.accent)
+            card.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(radio, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(mark)
+            })
+            val preview = THEME_PREVIEWS[id]
+            if (preview == null) card.addView(text(getString(R.string.theme_default_hint), 12f, p.muted))
+            else card.addView(ImageView(this).apply {
+                setImageResource(preview)
+                adjustViewBounds = true
+            }, spaced(4))
+            rows[id] = radio to mark
+            body.addView(card, spaced(10))
+        }
+        apply.setOnClickListener {
+            val device = selectedDevice() ?: return@setOnClickListener
+            writeTheme(device, VentoyTheme.ALL.firstOrNull { it.id == chosen })
+        }
+        built.frame.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        built.frame.addView(apply, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(16), dp(8), dp(16), dp(16)) })
+        val page = built.dialog
+        page.setOnDismissListener {
+            if (themePage === page) {
+                themePage = null
+                themeRefresh = null
+            }
+        }
+        themePage = page
+        themeRefresh = ::refresh
+        refresh()
+        page.show()
+    }
+
+    private fun writeTheme(device: UsbDevice, theme: BootTheme?) {
+        if (FlashState.running || writing) return
+        writing = true
+        applyState()
+        Thread {
+            val result = runCatching {
+                val art = theme?.let { THEME_ART.getValue(it.id) }
+                fun raw(id: Int) = resources.openRawResource(id).use { it.readBytes() }
+                synchronized(FlashState.usbLock) {
+                    UsbBlockDevice.open(usb, device).use { dev ->
+                        val volume = ventoyVolume(dev)
+                        VentoyTheme.apply(volume, theme, art?.let { raw(it.first) }, art?.let { raw(it.second) })
+                        dev.flush()
+                        VentoyContent(volume.entries.toList(), volume.freeBytes, volume.totalBytes, theme = theme?.id ?: "")
+                    }
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                writing = false
+                result.onSuccess {
+                    ventoyDrives[device.deviceName] = it
+                    toast(getString(R.string.theme_written))
+                }.onFailure { toast(getString(R.string.theme_failed, it.message ?: it.javaClass.simpleName)) }
+                applyState()
+                showDriveInfo() // the free space on the drive card has changed
+            }
+        }.start()
     }
 
     /** Fills the library as a list or a grid, with the checksum card right below its image. */
@@ -1344,7 +1512,7 @@ class MainActivity : Activity() {
     /** Hashes an image where it lies on the drive. */
     private fun checkImage(image: ExFatEntry) {
         val device = selectedDevice() ?: return
-        if (FlashState.running || deleting) return
+        if (FlashState.running || writing) return
         closeImageCard()
         checkedImage = device.deviceName to image.name
         placeImageCard(image.name)
@@ -1359,6 +1527,10 @@ class MainActivity : Activity() {
         applyState()
     }
 
+    /** A settings file that cannot be read counts as someone else's; applying says why. */
+    private fun themeOf(volume: ExFatEditor) =
+        try { VentoyTheme.current(volume) } catch (e: BootrixException) { VentoyTheme.CUSTOM }
+
     /** The data partition of a drive that has Ventoy. */
     private fun ventoyVolume(dev: BlockDevice): ExFatEditor {
         val parts = ArrayList<Pair<Long, Long>>()
@@ -1369,7 +1541,7 @@ class MainActivity : Activity() {
 
     private fun confirmDelete(image: ExFatEntry) {
         val device = selectedDevice() ?: return
-        if (FlashState.running || deleting || copyDialog?.isShowing == true) return
+        if (FlashState.running || writing || copyDialog?.isShowing == true) return
         copyDialog = AlertDialog.Builder(this)
             .setTitle(R.string.delete_title)
             .setMessage(getString(R.string.delete_message, image.name, formatSize(image.size)))
@@ -1380,9 +1552,9 @@ class MainActivity : Activity() {
     }
 
     private fun delete(device: UsbDevice, image: ExFatEntry) {
-        if (FlashState.running || deleting) return
+        if (FlashState.running || writing) return
         if (checkedImage?.second == image.name) closeImageCard()
-        deleting = true
+        writing = true
         applyState()
         toast(getString(R.string.deleting))
         Thread {
@@ -1395,13 +1567,13 @@ class MainActivity : Activity() {
                             throw BootrixException("The file is not on the drive: ${image.name}")
                         volume.delete(image.name)
                         dev.flush()
-                        VentoyContent(volume.entries.toList(), volume.freeBytes, volume.totalBytes)
+                        VentoyContent(volume.entries.toList(), volume.freeBytes, volume.totalBytes, theme = themeOf(volume))
                     }
                 }
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                deleting = false
+                writing = false
                 result.onSuccess {
                     ventoyDrives[device.deviceName] = it
                     toast(getString(R.string.deleted, image.name))
@@ -1529,14 +1701,15 @@ class MainActivity : Activity() {
         enable(optionsCard, !running && ready && (!flash || haveIso))
         enable(start, running || (ready && (!flash || haveIso)))
         // While an image is read or deleted, only stopping it is possible.
-        val busy = !running && (deleting || imageCard.computing)
+        val busy = !running && (writing || imageCard.computing)
         imageCard.keepScreenOn = busy
         imageButtons.forEach { enable(it, !running && !busy) }
         // Faded on its own while the drive was busy; enabling the card does not undo that.
         addButton.alpha = 1f
         libraryTile.alpha = 1f
+        themeTile.alpha = 1f
         if (busy) {
-            listOf<View>(usbBox, modeStep, optionsCard, libraryTile, addButton, start).forEach { enable(it, false) }
+            listOf<View>(usbBox, modeStep, optionsCard, libraryTile, themeTile, addButton, start).forEach { enable(it, false) }
             setEnabledDeep(imageCard, true)
         }
         stepHint.text = when {
@@ -1761,7 +1934,7 @@ class MainActivity : Activity() {
                         lines.add("Write protected: ${if (locked == null) "unknown" else if (locked) "YES" else "no"}")
                         val content = if (summary?.ventoy == null) null else try {
                             val volume = ExFatEditor(dev, Partition(parts[0].first, parts[0].second))
-                            VentoyContent(volume.entries.toList(), volume.freeBytes, volume.totalBytes)
+                            VentoyContent(volume.entries.toList(), volume.freeBytes, volume.totalBytes, theme = themeOf(volume))
                         } catch (e: BootrixException) {
                             VentoyContent(emptyList(), 0, 0, e.message)
                         }

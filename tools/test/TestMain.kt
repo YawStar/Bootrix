@@ -173,6 +173,24 @@ fun main(a: Array<String>) {
             val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))
             println(Checksums.compute(volume.open(a[2])) { true }!!.getValue("SHA-256"))
         }
+        "theme" -> {
+            // theme <disk image> <id|default> <res/raw folder>: prints the theme before and after
+            val dev = FileDev(a[1])
+            val parts = ArrayList<Pair<Long, Long>>()
+            DriveDetails.describe(dev, parts)
+            val volume = ExFatEditor(dev, Partition(parts[0].first, parts[0].second))
+            val theme = VentoyTheme.ALL.firstOrNull { it.id == a[2] }
+            val before = VentoyTheme.current(volume)
+            VentoyTheme.apply(volume, theme, theme?.let { java.io.File(a[3], "theme_${it.id}_bg.png").readBytes() },
+                theme?.let { java.io.File(a[3], "theme_${it.id}_select.png").readBytes() })
+            println("[$before] -> [${VentoyTheme.current(volume)}]")
+        }
+        "exput" -> {
+            // exput <exFAT image> <path on the volume> <file>
+            val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))
+            volume.put(a[2], java.io.File(a[3]).readBytes())
+            check(volume.read(a[2], 1 shl 26)!!.contentEquals(java.io.File(a[3]).readBytes()))
+        }
         "exlist" -> {
             val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))
             println("label ${volume.label} free ${volume.freeBytes}")

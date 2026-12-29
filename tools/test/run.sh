@@ -60,6 +60,31 @@ if [ -n "$VENTOY_TGZ" ]; then
     echo "ok Ventoy $1 layout and summary"
   done
   rm -f d.img p1.img efi.img
+  # Boot menu themes: folders and files on the image partition, other settings kept.
+  truncate -s 8G d.img
+  run ventoy d.img MBR vc "file://$VENTOY_TGZ" >/dev/null
+  read s1 n1 <<<"$(sfdisk -q -l -o Start,Sectors d.img | tail -2 | head -1 | xargs)"
+  raw="$ROOT/app/src/main/res/raw"
+  [ "$(run theme d.img yawstar "$raw")" = "[] -> [yawstar]" ]
+  [ "$(run theme d.img midnight "$raw")" = "[yawstar] -> [midnight]" ]
+  [ "$(run theme d.img yawstar "$raw")" = "[midnight] -> [yawstar]" ]
+  dd if=d.img of=p1.img bs=512 skip=$s1 count=$n1 conv=sparse status=none
+  fsck.exfat -n p1.img >fsck.log 2>&1 || { cat fsck.log; echo "FAIL theme exFAT"; exit 1; }
+  printf '{ "control": [ { "VTOY_DEFAULT_MENU_MODE": "0" } ], "theme_uefi": {"file":"/x"}, "n": 1.50 }' >user.json
+  run exput p1.img /ventoy/ventoy.json user.json
+  dd if=p1.img of=d.img bs=512 seek=$s1 conv=notrunc,sparse status=none
+  [ "$(run theme d.img terminal "$raw")" = "[] -> [terminal]" ]
+  [ "$(run theme d.img default "$raw")" = "[terminal] -> []" ]
+  dd if=d.img of=p1.img bs=512 skip=$s1 count=$n1 conv=sparse status=none
+  fsck.exfat -n p1.img >fsck.log 2>&1 || { cat fsck.log; echo "FAIL theme exFAT after edit"; exit 1; }
+  # A root folder that has to grow, and a file replaced by longer and shorter content.
+  rm -f x.img; truncate -s 64M x.img; mkfs.exfat -q -c 4K x.img >/dev/null
+  head -c 20000 /dev/urandom >r.bin; head -c 10 r.bin >s.bin
+  for i in $(seq 1 45); do run exput x.img /file$i.txt s.bin; done
+  run exput x.img /a/b/c.bin s.bin; run exput x.img /a/b/c.bin r.bin; run exput x.img /a/b/c.bin s.bin
+  fsck.exfat -n x.img >fsck.log 2>&1 || { cat fsck.log; echo "FAIL exFAT put"; exit 1; }
+  echo "ok boot menu themes"
+  rm -f d.img p1.img x.img
   mkdir vi
   echo "$(sha256sum "$VENTOY_TGZ" | cut -d' ' -f1)  ventoy-1.1.19-linux.tar.gz" >sum.txt
   echo '{"url":"x","tag_name": "v1.1.19","name":"y"}' >rel.json
