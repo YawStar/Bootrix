@@ -89,6 +89,28 @@ if [ -n "$VENTOY_TGZ" ]; then
   run exput x.img /a/b/c.bin s.bin; run exput x.img /a/b/c.bin r.bin; run exput x.img /a/b/c.bin s.bin
   fsck.exfat -n x.img >fsck.log 2>&1 || { cat fsck.log; echo "FAIL exFAT put"; exit 1; }
   echo "ok boot menu themes"
+  # Boot menu settings: written, read back, and settings of others kept.
+  truncate -s 8G d.img
+  run ventoy d.img MBR vc "file://$VENTOY_TGZ" >/dev/null
+  read s1 n1 <<<"$(sfdisk -q -l -o Start,Sectors d.img | tail -2 | head -1 | xargs)"
+  dd if=d.img of=p1.img bs=512 skip=$s1 count=$n1 conv=sparse status=none
+  head -c 100 /dev/zero >a.iso
+  run exadd p1.img 0 a.iso >/dev/null
+  printf '{"control":[{"VTOY_WIN11_BYPASS_CHECK":"0"}],"control_uefi":[{"VTOY_MENU_TIMEOUT":"3"}],"menu_alias":[{"dir":"/x","alias":"X"}],"image_blacklist":["/other.iso"],"password":{"menupwd":[]}}' >user.json
+  run exput p1.img /ventoy/ventoy.json user.json
+  dd if=p1.img of=d.img bs=512 seek=$s1 conv=notrunc,sparse status=none
+  out=$(run menu d.img autoboot=10 tree=1 name=/a.iso:Alpha tip=/a.iso:Hi hide=/a.iso password=abc)
+  for want in autoBoot=10 treeView=true 'names={/a.iso=Alpha}' 'tips={/a.iso=Hi}' hasPassword=true /a.iso; do
+    grep -qF "$want" <<<"$out" || { echo "FAIL menu $want: $out"; exit 1; }
+  done
+  run theme d.img yawstar "$raw" >/dev/null
+  dd if=d.img of=p1.img bs=512 skip=$s1 count=$n1 conv=sparse status=none
+  mcopy --version >/dev/null; fsck.exfat -n p1.img >fsck.log 2>&1 || { cat fsck.log; echo "FAIL menu exFAT"; exit 1; }
+  run menu d.img autoboot=0 tree=0 name= tip= hide= password= >/dev/null
+  run exget d.img /ventoy/ventoy.json left.json
+  python3 -I -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c["control"]==[{"VTOY_WIN11_BYPASS_CHECK":"0"}], c; assert "control_uefi" not in c; assert c["menu_alias"]==[{"dir":"/x","alias":"X"}]; assert c["image_blacklist"]==["/other.iso"]; assert c["password"]=={"menupwd":[]}; assert "menu_tip" not in c; assert c["theme"]["file"].endswith("bootrix_yawstar/theme.txt")' left.json || { echo "FAIL menu keeps"; exit 1; }
+  echo "ok boot menu settings"
+  rm -f d.img p1.img
   rm -f d.img p1.img x.img
   mkdir vi
   echo "$(sha256sum "$VENTOY_TGZ" | cut -d' ' -f1)  ventoy-1.1.19-linux.tar.gz" >sum.txt

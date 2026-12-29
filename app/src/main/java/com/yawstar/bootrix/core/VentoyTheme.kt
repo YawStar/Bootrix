@@ -32,7 +32,7 @@ object VentoyTheme {
     private const val CONFIG = "/ventoy/ventoy.json"
     private fun folder(id: String) = "/ventoy/theme/bootrix_$id"
 
-    private fun config(volume: ExFatEditor): LinkedHashMap<String, Any?> {
+    fun config(volume: ExFatEditor): LinkedHashMap<String, Any?> {
         val bytes = volume.read(CONFIG, 1 shl 20) ?: return LinkedHashMap()
         val parsed = try {
             Json.parse(String(bytes, Charsets.UTF_8))
@@ -55,6 +55,10 @@ object VentoyTheme {
     /** Applies [theme], or goes back to Ventoy's own menu when it is null. */
     fun apply(volume: ExFatEditor, theme: BootTheme?, background: ByteArray?, select: ByteArray?) {
         val config = config(volume)
+        // The resolution and text mode belong to the boot menu settings and survive a theme.
+        val old = config["theme"] as? Map<*, *>
+        val resolution = old?.get("gfxmode") as? String
+        val textMode = old?.get("display_mode") == "CLI"
         // theme_legacy, theme_uefi and the like would override the choice.
         config.keys.removeAll { it == "theme" || it.startsWith("theme_") }
         if (theme != null) {
@@ -64,15 +68,40 @@ object VentoyTheme {
             volume.put("$folder/theme.txt", text(theme).toByteArray())
             config["theme"] = linkedMapOf<String, Any?>(
                 "file" to "$folder/theme.txt",
-                "gfxmode" to "1024x768",
-                "display_mode" to "GUI",
+                "gfxmode" to (resolution ?: "1024x768"),
+                "display_mode" to if (textMode) "CLI" else "GUI",
                 "ventoy_left" to "10%",
                 "ventoy_top" to "84%",
                 "ventoy_color" to theme.accent
             )
+        } else {
+            val kept = LinkedHashMap<String, Any?>()
+            if (resolution != null && resolution != "1024x768") kept["gfxmode"] = resolution
+            if (textMode) kept["display_mode"] = "CLI"
+            if (kept.isNotEmpty()) config["theme"] = kept
         }
+        placeTips(config)
         // Last, so that the menu never names files that are not there yet.
+        save(volume, config)
+    }
+
+    fun save(volume: ExFatEditor, config: Map<String, Any?>) =
         volume.put(CONFIG, (Json.write(config) + "\n").toByteArray())
+
+    /** Puts the tips of the images under the menu of our themes; other menus keep Ventoy's place. */
+    fun placeTips(config: LinkedHashMap<String, Any?>) {
+        val tips = config["menu_tip"] as? Map<*, *> ?: return
+        val file = (config["theme"] as? Map<*, *>)?.get("file")
+        if (file != null && ALL.none { file == folder(it.id) + "/theme.txt" }) return
+        val theme = ALL.firstOrNull { file == folder(it.id) + "/theme.txt" }
+        val placed = LinkedHashMap<String, Any?>()
+        if (theme != null) {
+            placed["left"] = "10%"
+            placed["top"] = "25%" // between the title and the menu
+            placed["color"] = theme.accent
+        }
+        placed["tips"] = tips["tips"]
+        config["menu_tip"] = placed
     }
 
     private fun label(left: String, top: String, text: String, color: String) =

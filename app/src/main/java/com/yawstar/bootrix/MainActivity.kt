@@ -1,5 +1,9 @@
 package com.yawstar.bootrix
 
+import com.yawstar.bootrix.core.MenuSettings
+import com.yawstar.bootrix.core.BootMenu
+import java.util.Locale
+import android.widget.Switch
 import com.yawstar.bootrix.core.VentoyTheme
 import com.yawstar.bootrix.core.BootTheme
 import android.content.ActivityNotFoundException
@@ -220,6 +224,8 @@ class MainActivity : Activity() {
     private lateinit var libraryTile: LinearLayout
     private lateinit var libraryCount: TextView
     private lateinit var themeTile: LinearLayout
+    private lateinit var menuTile: LinearLayout
+    private var menuPage: Dialog? = null
     private lateinit var themeName: TextView
     private var themePage: Dialog? = null
     /** Brings the open theme page up to date with the drive. */
@@ -343,6 +349,7 @@ class MainActivity : Activity() {
         imageCard.clear()
         library?.dismiss()
         themePage?.dismiss()
+        menuPage?.dismiss()
         sheet?.dismiss()
         copyDialog?.dismiss()
         detailsDialog?.dismiss()
@@ -751,6 +758,8 @@ class MainActivity : Activity() {
         themeName = text("", 12f, p.muted)
         themeTile = pageTile(R.drawable.ic_palette, R.string.boot_theme, themeName) { openThemes() }
         ventoyContent.addView(themeTile, spaced(8))
+        menuTile = pageTile(R.drawable.ic_settings, R.string.boot_menu, text(getString(R.string.boot_menu_hint), 12f, p.muted)) { openBootMenu() }
+        ventoyContent.addView(menuTile, spaced(8))
         imageCard = ChecksumCard(this, p) { applyState() }
         addButton = iconButton(R.string.add_isos, R.drawable.ic_add_circle, p.primary) { pickFiles() }
         ventoyContent.addView(addButton, spaced(8))
@@ -1135,6 +1144,7 @@ class MainActivity : Activity() {
         if (content == null) { // ejected or pulled out
             library?.dismiss()
             themePage?.dismiss()
+            menuPage?.dismiss()
             return closeImageCard()
         }
         // A volume that cannot be read safely is explained instead of offered.
@@ -1142,6 +1152,7 @@ class MainActivity : Activity() {
         addButton.visibility = if (readable) View.VISIBLE else View.GONE
         libraryTile.visibility = if (readable) View.VISIBLE else View.GONE
         themeTile.visibility = libraryTile.visibility
+        menuTile.visibility = libraryTile.visibility
         themeName.text = themeTitle(content.theme)
         themeRefresh?.invoke()
         val device = selectedDevice()!!.deviceName
@@ -1150,6 +1161,7 @@ class MainActivity : Activity() {
             ventoyList.text = it
             library?.dismiss()
             themePage?.dismiss()
+            menuPage?.dismiss()
             showImages(null, emptyList())
             return
         }
@@ -1510,6 +1522,264 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /** Reads the boot menu settings of the drive, then shows the page that edits them. */
+    private fun openBootMenu() {
+        val device = selectedDevice() ?: return
+        if (FlashState.running || writing || reconnecting || menuPage?.isShowing == true) return
+        val content = content() ?: return
+        val images = content.files.filter { f -> !f.isDir && BOOTABLE.any { f.name.lowercase().endsWith(it) } }
+            .map { "/" + it.name }
+        writing = true
+        applyState()
+        Thread {
+            val result = runCatching {
+                synchronized(FlashState.usbLock) {
+                    UsbBlockDevice.open(usb, device).use { BootMenu.read(ventoyVolume(it)) }
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                writing = false
+                applyState()
+                result.onSuccess { if (selectedDevice()?.deviceName == device.deviceName) showBootMenu(device, it, images) }
+                    .onFailure { toast(it.message ?: it.javaClass.simpleName) }
+            }
+        }.start()
+    }
+
+    private fun showBootMenu(device: UsbDevice, saved: MenuSettings, images: List<String>) {
+        var original = saved
+        var s = saved
+        var password: String? = null
+        fun changed() = s != original || password != null
+        lateinit var page: Dialog
+        val built = fullPage(R.string.boot_menu) {
+            if (writing) toast(getString(R.string.theme_writing))
+            else if (changed()) AlertDialog.Builder(this)
+                .setMessage(R.string.discard_changes)
+                .setPositiveButton(R.string.discard) { _, _ -> page.dismiss() }
+                .setNegativeButton(android.R.string.cancel, null)
+                .showThemed()
+            !writing && !changed()
+        }
+        page = built.dialog
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(16))
+        }
+        val save = button(R.string.save_to_drive, p.primary) {}
+        fun refreshSave() {
+            save.setText(if (writing) R.string.theme_writing else R.string.save_to_drive)
+            enable(save, !writing && changed())
+        }
+
+        fun row(title: String, detail: String, onClick: (() -> Unit)?, control: View? = null) =
+            LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                background = if (onClick == null) rounded(p.card, 12) else pressable(rounded(p.card, 12))
+                setPadding(dp(14), dp(10), dp(10), dp(10))
+                minimumHeight = dp(60)
+                if (onClick != null) {
+                    isClickable = true
+                    setOnClickListener { if (!writing) onClick() }
+                }
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(text(title, 15f, p.text))
+                    if (detail.isNotEmpty()) addView(text(detail, 12f, p.muted))
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (control != null) addView(control, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
+            }
+        fun switch(on: Boolean, change: (Boolean) -> Unit) = Switch(this).apply {
+            isChecked = on
+            thumbTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(p.accent, p.muted)
+            )
+            setOnCheckedChangeListener { _, value ->
+                change(value)
+                refreshSave()
+            }
+        }
+
+        lateinit var render: () -> Unit
+        /** A row that offers [values] in a list; "" is Ventoy's own default. */
+        fun choice(title: Int, values: List<String>, current: String, label: (String) -> String, pick: (String) -> Unit) =
+            row(getString(title), label(current), {
+                AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setSingleChoiceItems(values.map(label).toTypedArray(), values.indexOf(current)) { d, which ->
+                        pick(values[which])
+                        d.dismiss()
+                        render()
+                    }
+                    .showThemed()
+            })
+        fun add(v: View) = body.addView(v, spaced(8))
+        fun heading(id: Int) = body.addView(
+            text(getString(id), 14f, p.accent).apply { typeface = Typeface.DEFAULT_BOLD }, spaced(18)
+        )
+        fun toggle(title: Int, hint: Int, on: Boolean, change: (Boolean) -> Unit) =
+            add(row(getString(title), getString(hint), null, switch(on, change)))
+        val standard = getString(R.string.ventoy_standard)
+
+        render = {
+            body.removeAllViews()
+            body.addView(text(getString(R.string.boot_menu_note), 13f, p.muted))
+            add(choice(R.string.menu_language, listOf("") + BootMenu.LANGUAGES, s.language, {
+                if (it.isEmpty()) standard else {
+                    val locale = Locale.forLanguageTag(it.replace('_', '-'))
+                    "${locale.getDisplayName(locale)}  ($it)"
+                }
+            }) { s = s.copy(language = it) })
+            add(choice(R.string.keyboard_layout, listOf("") + BootMenu.KEYBOARDS, s.keyboard,
+                { it.ifEmpty { standard } }) { s = s.copy(keyboard = it) })
+            add(choice(R.string.screen_resolution, listOf("") + BootMenu.RESOLUTIONS.filter { it != "1024x768" },
+                s.resolution, { it.ifEmpty { "$standard (1024x768)" } }) { s = s.copy(resolution = it) })
+            add(choice(R.string.auto_boot, listOf("0", "5", "10", "30", "60"), s.autoBoot.toString(), {
+                if (it == "0") getString(R.string.off) else getString(R.string.seconds, it.toInt())
+            }) { s = s.copy(autoBoot = it.toInt()) })
+            if (s.autoBoot > 0) add(choice(R.string.auto_image, listOf("") + images.filter { it !in s.hidden },
+                s.autoImage, { if (it.isEmpty()) getString(R.string.first_image) else it.drop(1) }) {
+                s = s.copy(autoImage = it)
+            })
+            toggle(R.string.tree_view, R.string.tree_view_hint, s.treeView) { s = s.copy(treeView = it) }
+            toggle(R.string.skip_mode, R.string.skip_mode_hint, s.skipModeMenu) { s = s.copy(skipModeMenu = it) }
+            toggle(R.string.hide_dot, R.string.hide_dot_hint, s.hideDotFiles) { s = s.copy(hideDotFiles = it) }
+            toggle(R.string.case_sort, R.string.case_sort_hint, s.caseSensitive) { s = s.copy(caseSensitive = it) }
+            toggle(R.string.text_mode, R.string.text_mode_hint, s.textMode) { s = s.copy(textMode = it) }
+            add(row(getString(R.string.boot_password), getString(
+                if (password != null) R.string.password_new else if (s.hasPassword) R.string.on else R.string.off
+            ), {
+                askPassword(s.hasPassword || password != null) { entered ->
+                    password = entered
+                    s = s.copy(hasPassword = entered != null)
+                    render()
+                }
+            }))
+
+            if (images.isNotEmpty()) heading(R.string.images_on_menu)
+            if (images.isNotEmpty()) body.addView(text(getString(R.string.images_on_menu_hint), 12f, p.muted))
+            images.forEach { image ->
+                val name = s.names[image].orEmpty()
+                val tip = s.tips[image].orEmpty()
+                val detail = listOfNotNull(
+                    if (name.isEmpty()) null else image.drop(1),
+                    if (tip.isEmpty()) null else getString(R.string.tip_shown, tip)
+                ).joinToString("\n")
+                add(row(name.ifEmpty { image.drop(1) }, detail, {
+                    askNameAndTip(image.drop(1), name, tip) { newName, newTip ->
+                        s = s.copy(
+                            names = if (newName.isEmpty()) s.names - image else s.names + (image to newName),
+                            tips = if (newTip.isEmpty()) s.tips - image else s.tips + (image to newTip)
+                        )
+                        render()
+                    }
+                }, switch(image !in s.hidden) { shown ->
+                    s = s.copy(hidden = if (shown) s.hidden - image else s.hidden + image)
+                    if (!shown && s.autoImage == image) s = s.copy(autoImage = "")
+                }))
+            }
+            refreshSave()
+        }
+
+        save.setOnClickListener {
+            if (writing || FlashState.running) return@setOnClickListener
+            writing = true
+            applyState()
+            refreshSave()
+            val wanted = s
+            val newPassword = password
+            Thread {
+                val result = runCatching {
+                    synchronized(FlashState.usbLock) {
+                        UsbBlockDevice.open(usb, device).use { dev ->
+                            val volume = ventoyVolume(dev)
+                            BootMenu.write(volume, wanted, images, newPassword)
+                            dev.flush()
+                            BootMenu.read(volume) to
+                                VentoyContent(volume.entries.toList(), volume.freeBytes, volume.totalBytes, theme = themeOf(volume))
+                        }
+                    }
+                }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    writing = false
+                    result.onSuccess { (read, fresh) ->
+                        ventoyDrives[device.deviceName] = fresh
+                        original = read
+                        s = read
+                        password = null
+                        toast(getString(R.string.menu_saved))
+                    }.onFailure { toast(getString(R.string.menu_failed, it.message ?: it.javaClass.simpleName)) }
+                    applyState()
+                    if (menuPage === page) render()
+                    showDriveInfo()
+                }
+            }.start()
+        }
+
+        built.frame.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        built.frame.addView(save, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(16), dp(8), dp(16), dp(16)) })
+        page.setOnDismissListener { if (menuPage === page) menuPage = null }
+        menuPage = page
+        render()
+        page.show()
+    }
+
+    private fun field(hint: Int, value: String, type: Int) = EditText(this).apply {
+        setHint(hint)
+        setText(value)
+        inputType = type
+        setTextColor(p.text)
+        setHintTextColor(p.muted)
+        backgroundTintList = ColorStateList.valueOf(p.accent)
+    }
+
+    private fun form(vararg views: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(22), dp(8), dp(22), 0)
+        views.forEach { addView(it, spaced(6)) }
+    }
+
+    private fun askNameAndTip(file: String, name: String, tip: String, done: (String, String) -> Unit) {
+        val nameField = field(R.string.menu_name, name, InputType.TYPE_CLASS_TEXT)
+        val tipField = field(R.string.menu_tip, tip, InputType.TYPE_CLASS_TEXT)
+        AlertDialog.Builder(this)
+            .setTitle(file)
+            .setView(form(nameField, tipField, text(getString(R.string.menu_text_hint), 12f, p.muted)))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                done(BootMenu.clean(nameField.text.toString()), BootMenu.clean(tipField.text.toString()))
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .showThemed()
+    }
+
+    /** Asks for a new boot password; [done] gets null when it is to be removed. */
+    private fun askPassword(isSet: Boolean, done: (String?) -> Unit) {
+        val type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        val first = field(R.string.password, "", type)
+        val again = field(R.string.password_again, "", type)
+        val builder = AlertDialog.Builder(this)
+            .setTitle(R.string.boot_password)
+            .setView(form(text(getString(R.string.password_hint), 12f, p.muted), first, again))
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+        if (isSet) builder.setNeutralButton(R.string.password_remove) { _, _ -> done(null) }
+        val dialog = builder.showThemed()
+        // Set afterwards so that a mistake leaves the dialog open.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val entered = first.text.toString()
+            when {
+                !BootMenu.usable(entered) -> toast(getString(R.string.password_bad))
+                entered != again.text.toString() -> toast(getString(R.string.password_differs))
+                else -> {
+                    done(entered)
+                    dialog.dismiss()
+                }
+            }
+        }
+    }
+
     /** Fills the library as a list or a grid, with the checksum card right below its image. */
     private fun showImages(content: VentoyContent?, images: List<ExFatEntry>) {
         if (content != null && content === shownImages) return
@@ -1804,8 +2074,9 @@ class MainActivity : Activity() {
         addButton.alpha = 1f
         libraryTile.alpha = 1f
         themeTile.alpha = 1f
+        menuTile.alpha = 1f
         if (busy) {
-            listOf<View>(usbBox, modeStep, optionsCard, libraryTile, themeTile, addButton, start).forEach { enable(it, false) }
+            listOf<View>(usbBox, modeStep, optionsCard, libraryTile, themeTile, menuTile, addButton, start).forEach { enable(it, false) }
             setEnabledDeep(imageCard, true)
         }
         stepHint.text = when {

@@ -192,6 +192,46 @@ fun main(a: Array<String>) {
             DriveDetails.describe(dev, parts)
             java.io.File(a[2]).writeBytes(DriveDetails.ventoyBackground(dev, parts)!!)
         }
+        "menu" -> {
+            // menu <disk image> <key=value...>: writes boot menu settings and prints them
+            val dev = FileDev(a[1])
+            val parts = ArrayList<Pair<Long, Long>>()
+            DriveDetails.describe(dev, parts)
+            val volume = ExFatEditor(dev, Partition(parts[0].first, parts[0].second))
+            var s = BootMenu.read(volume)
+            var password: String? = null
+            val images = volume.entries.filter { !it.isDir && it.name.endsWith(".iso") }.map { "/" + it.name }
+            for (arg in a.drop(2)) {
+                val (k, v) = arg.split('=', limit = 2)
+                s = when (k) {
+                    "language" -> s.copy(language = v)
+                    "keyboard" -> s.copy(keyboard = v)
+                    "resolution" -> s.copy(resolution = v)
+                    "autoboot" -> s.copy(autoBoot = v.toInt())
+                    "image" -> s.copy(autoImage = v)
+                    "tree" -> s.copy(treeView = v == "1")
+                    "skip" -> s.copy(skipModeMenu = v == "1")
+                    "dot" -> s.copy(hideDotFiles = v == "1")
+                    "case" -> s.copy(caseSensitive = v == "1")
+                    "text" -> s.copy(textMode = v == "1")
+                    "hide" -> s.copy(hidden = v.split(',').filter { it.isNotEmpty() }.toSet())
+                    "name" -> s.copy(names = if (v.isEmpty()) emptyMap() else mapOf(v.substringBefore(':') to v.substringAfter(':')))
+                    "tip" -> s.copy(tips = if (v.isEmpty()) emptyMap() else mapOf(v.substringBefore(':') to v.substringAfter(':')))
+                    "password" -> { password = v.ifEmpty { null }; s.copy(hasPassword = v.isNotEmpty()) }
+                    else -> error(k)
+                }
+            }
+            if (a.size > 2) BootMenu.write(volume, s, images, password)
+            println(BootMenu.read(volume))
+        }
+        "exget" -> {
+            // exget <disk image> <path on the image partition> <out file>
+            val dev = FileDev(a[1])
+            val parts = ArrayList<Pair<Long, Long>>()
+            DriveDetails.describe(dev, parts)
+            val volume = ExFatEditor(dev, Partition(parts[0].first, parts[0].second))
+            java.io.File(a[3]).writeBytes(volume.read(a[2], 1 shl 20)!!)
+        }
         "exput" -> {
             // exput <exFAT image> <path on the volume> <file>
             val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))
