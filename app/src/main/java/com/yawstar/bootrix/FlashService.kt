@@ -142,7 +142,7 @@ class FlashService : Service(), Progress {
         if (usb.deviceList[job.device.deviceName] == null)
             throw BootrixException("The USB drive was removed", ErrorKind.REMOVED)
         // Downloaded before the drive is opened, so a network problem leaves it untouched.
-        val ventoy = if (job.task != Task.VENTOY) null
+        val ventoy = if (job.task != Task.VENTOY && job.task != Task.VENTOY_UPDATE) null
         else VentoyStore.fetch(this, this) { host, failed ->
             FlashState.log(VentoyStore.sourceLine(this, host, failed))
         }.inputStream().use { Ventoy.load(it, VentoyStore.selected(this).version) }
@@ -188,6 +188,10 @@ class FlashService : Service(), Progress {
                     Task.SCAN -> DiskTools.scan(dev, this)
                     Task.CAPACITY -> DiskTools.capacityTest(dev, this)
                     Task.VENTOY -> Ventoy.install(dev, job.options.scheme, ventoy!!, this)
+                    Task.VENTOY_UPDATE -> {
+                        Ventoy.update(dev, ventoy!!, this)
+                        FlashState.updated = ventoy.version
+                    }
                     Task.ADD_ISO -> addFiles(dev, job)
                 }
                 dev.flush()

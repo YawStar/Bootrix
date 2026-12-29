@@ -251,6 +251,115 @@ object Ventoy {
         return listOf(Partition(FIRST, efi - FIRST), Partition(efi, EFI_SECTORS))
     }
 
+    /** The partitions of a drive that Ventoy was installed on. */
+    class Existing(val data: Partition, val efi: Partition, val gpt: Boolean)
+
+    /**
+     * Recognises a Ventoy drive by its partition table alone, so that a drive whose boot
+     * files were only half updated is still recognised. Null for any other drive.
+     */
+    fun existing(dev: BlockDevice): Existing? {
+        if (dev.blockSize != 512 || dev.blockCount < FIRST + EFI_SECTORS) return null
+        val mbr = ByteArray(512)
+        dev.read(0, mbr, 0, 1)
+        if (mbr.le16(510) != 0xAA55) return null
+        val gpt = mbr.u8(446 + 4) == 0xEE
+        val data: Partition
+        val efi: Partition
+        if (gpt) {
+            val header = ByteArray(512)
+            dev.read(1, header, 0, 1)
+            if (String(header, 0, 8, Charsets.US_ASCII) != "EFI PART" || header.le32(84) != 128L) return null
+            val entries = ByteArray(512)
+            dev.read(header.le64(72), entries, 0, 1)
+            fun part(at: Int) = Partition(entries.le64(at + 32), entries.le64(at + 40) - entries.le64(at + 32) + 1)
+            if (String(entries, 128 + 56, 14, Charsets.UTF_16LE) != "VTOYEFI") return null
+            data = part(0)
+            efi = part(128)
+        } else {
+            if (mbr.u8(462 + 4) != 0xEF) return null
+            fun part(at: Int) = Partition(mbr.le32(at + 8), mbr.le32(at + 12))
+            data = part(446)
+            efi = part(462)
+        }
+        // The boot code goes in front of the first partition: it must start where Ventoy puts it.
+        if (data.startLba != FIRST || data.sectors <= 0 || efi.sectors != EFI_SECTORS ||
+            efi.startLba < data.startLba + data.sectors || efi.startLba + EFI_SECTORS > dev.blockCount
+        ) return null
+        return Existing(data, efi, gpt)
+    }
+
+    /**
+     * Replaces the boot files of a Ventoy drive the way Ventoy's own "update" does. The
+     * partition table, the data partition and the drive's Ventoy identifier stay. A cancel
+     * is only heeded before the first write; an interrupted update can simply be run again.
+     */
+    fun update(device: BlockDevice, files: Files, progress: Progress) {
+        val drive = existing(device) ?: throw BootrixException("This drive has no Ventoy on it")
+        val gpt = drive.gpt
+        AsyncBlockDevice(device).use { dev ->
+            progress.update("Planning the layout", 0, 1)
+            val mbr = ByteArray(512)
+            dev.read(0, mbr, 0, 1)
+            // Everything in front of the data partition that is rewritten. Its last eight
+            // sectors hold Ventoy's reserved data and go back as they were.
+            val coreAt = if (gpt) 34 else 1
+            val gap = ByteArray(((FIRST - coreAt) * 512).toInt())
+            files.core.copyInto(gap, 0, 0, minOf(files.core.size, gap.size))
+            if (gpt) gap[500] = 0x23
+            val reserved = ByteArray(8 * 512)
+            dev.read(FIRST - 8, reserved, 0, 8)
+            reserved.copyInto(gap, gap.size - reserved.size)
+
+            val sector = mbr.copyOf()
+            files.boot.copyInto(sector, 0, 0, 440)
+            mbr.copyInto(sector, 384, 384, 400)
+            if (gpt) sector[92] = 0x22
+            else if (sector.u8(446) == 0 && sector.u8(462) == 0x80) {
+                sector[446] = 0x80.toByte()
+                sector[462] = 0
+            }
+            progress.checkCancel()
+
+            val total = (files.efi.size + gap.size).toLong()
+            var done = 0L
+            fun put(lba: Long, bytes: ByteArray) {
+                var at = 0
+                while (at < bytes.size) {
+                    val n = minOf(bytes.size - at, 1 shl 20)
+                    dev.write(lba + at / 512, bytes, at, n / 512)
+                    at += n
+                    done += n
+                    progress.update("Writing Ventoy system image", done, total)
+                }
+            }
+            put(drive.efi.startLba, files.efi)
+            put(coreAt.toLong(), gap)
+            progress.update("Finishing", 0, 1)
+            dev.write(0, sector, 0, 1)
+            dev.flush()
+
+            var checked = 0L
+            fun same(lba: Long, bytes: ByteArray) {
+                val back = ByteArray(bytes.size)
+                var at = 0
+                while (at < bytes.size) {
+                    val n = minOf(bytes.size - at, 1 shl 20)
+                    dev.read(lba + at / 512, back, at, n / 512)
+                    at += n
+                    checked += n
+                    progress.update("Verifying Ventoy system image", minOf(checked, total), total)
+                }
+                if (!back.contentEquals(bytes))
+                    throw BootrixException("The drive did not keep what was written", ErrorKind.VERIFY)
+            }
+            same(coreAt.toLong(), gap)
+            same(drive.efi.startLba, files.efi)
+            same(0, sector)
+        }
+        progress.log("Ventoy updated to ${files.version}")
+    }
+
     /** Erases the drive and makes it a Ventoy drive. */
     fun install(device: BlockDevice, scheme: PartitionScheme, files: Files, progress: Progress) {
         val (data, efi) = layout(device, scheme)

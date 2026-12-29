@@ -10,7 +10,7 @@ import com.yawstar.bootrix.core.FlashOptions
 import com.yawstar.bootrix.core.PartitionSpec
 import com.yawstar.bootrix.core.QueueItem
 
-enum class Task { FLASH, FORMAT, CLEAN, SCAN, CAPACITY, VENTOY, ADD_ISO }
+enum class Task { FLASH, FORMAT, CLEAN, SCAN, CAPACITY, VENTOY, VENTOY_UPDATE, ADD_ISO }
 
 /** A file chosen to be copied to a Ventoy drive. */
 class CopyItem(val uri: Uri, name: String, size: Long) : QueueItem(name, size)
@@ -45,6 +45,8 @@ object FlashState {
     @Volatile var result: FlashResult? = null
     /** A finished Ventoy install that the user has not been told about yet. */
     @Volatile var ventoyDone = false
+    /** A finished Ventoy update that the user has not been told about yet. */
+    @Volatile var updated: String? = null
     /** Files of the running or last copy to a Ventoy drive. */
     @Volatile var queue: CopyQueue<CopyItem>? = null
     val files: List<CopyItem> get() = queue?.items.orEmpty()
@@ -88,6 +90,7 @@ object FlashState {
         skipVerify = false
         result = null
         ventoyDone = false
+        updated = null
         queue = null
         copied = null
         failure = null

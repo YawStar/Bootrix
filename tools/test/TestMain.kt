@@ -254,6 +254,16 @@ fun main(a: Array<String>) {
                 }
             }
         }
+        "update" -> {
+            // update <disk image> <Ventoy archive>: replaces the boot files, keeping the data
+            val files = java.io.File(a[2]).inputStream().use { Ventoy.load(it) }
+            try {
+                Ventoy.update(FileDev(a[1]), files, Quiet)
+                println("updated")
+            } catch (e: BootrixException) {
+                println("refused ${e.message}")
+            }
+        }
         "persist" -> {
             // persist <exFAT image> <file name> <size MB> <kind> <image to pair>
             val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))

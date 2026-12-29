@@ -377,4 +377,13 @@
     <string name="persist_missing">ဒီ file က drive ထဲမှာ မရှိပါ။</string>
     <string name="persist_mismatch">ဒီ file ရဲ့ label က %1$s ဖြစ်နေပြီး ဒီ system က %2$s ကို ရှာလေ့ရှိပါတယ်။</string>
     <string name="persist_delete_message">%1$s ကို ဖျက်မလား? အထဲမှာ သိမ်းထားသမျှ ပျောက်ပါမယ်။</string>
+    <string name="ventoy_update">Ventoy update လုပ်ရန်</string>
+    <string name="work_ventoy_update">Ventoy update လုပ်နေသည်</string>
+    <string name="ventoy_change">Drive ထဲမှာ %1$s → %2$s။ File တွေ မပျက်ပါ။</string>
+    <string name="ventoy_same">Drive ထဲမှာ %1$s ရှိပါတယ်။ Boot file တွေကို ပြန်ရေးပါမယ်၊ သင့် file တွေ မပျက်ပါ။</string>
+    <string name="ventoy_repair">Boot file တွေကို ဖတ်လို့မရပါ။ ပြန်ရေးပါမယ်၊ သင့် file တွေ မပျက်ပါ။</string>
+    <string name="ventoy_update_title">Ventoy update လုပ်မလား?</string>
+    <string name="ventoy_update_message">Ventoy ရဲ့ boot file တွေကိုပဲ version %1$s နဲ့ အစားထိုးပါမယ်။ ISO file၊ theme နဲ့ setting တွေ ကျန်ပါမယ်။\n\nအသစ် install လုပ်တုန်းကလိုပဲ Secure Boot support ဖွင့်ထားပါမယ်။ ပြီးတဲ့အထိ drive ကို မဖြုတ်ပါနဲ့။ ကြားဖြတ်ခံရရင် update ကို ထပ်လုပ်ပါ။</string>
+    <string name="ventoy_updated_title">Ventoy update ပြီးပါပြီ</string>
+    <string name="ventoy_updated">Drive မှာ အခု Ventoy %1$s ဖြစ်ပါပြီ။ သင့် file တွေ မပြောင်းလဲပါ။</string>
 </resources>

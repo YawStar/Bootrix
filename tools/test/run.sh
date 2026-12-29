@@ -60,6 +60,38 @@ if [ -n "$VENTOY_TGZ" ]; then
     echo "ok Ventoy $1 layout and summary"
   done
   rm -f d.img p1.img efi.img
+  # Update: broken boot files are put back, everything that is the user's stays byte for byte.
+  tar -xzOf "$VENTOY_TGZ" --wildcards '*/ventoy.disk.img.xz' | xz -dc >efi.img
+  for scheme in MBR GPT; do
+    rm -f d.img; truncate -s 8G d.img
+    run ventoy d.img $scheme vc "file://$VENTOY_TGZ" >/dev/null
+    read s1 n1 s2 n2 <<<"$(sfdisk -q -l -o Start,Sectors d.img | tail -2 | xargs)"
+    core=1; [ $scheme = GPT ] && core=34
+    head -c 30000000 /dev/urandom >keep.iso
+    dd if=d.img of=p1.img bs=512 skip=$s1 count=$n1 conv=sparse status=none
+    run exadd p1.img 0 keep.iso >/dev/null
+    dd if=p1.img of=d.img bs=512 seek=$s1 conv=notrunc,sparse status=none
+    head -c 4096 /dev/urandom | dd of=d.img bs=512 seek=2040 conv=notrunc status=none
+    data() { dd if=d.img bs=1M skip=1 count=300 status=none | sha256sum; }
+    head_of() { { dd if=d.img bs=1 count=440 status=none; dd if=d.img bs=512 skip=$core count=$((2040 - core)) status=none; } | sha256sum; }
+    kept() { { dd if=d.img bs=1 skip=384 count=16 status=none; dd if=d.img bs=1 skip=440 count=72 status=none; dd if=d.img bs=512 skip=2040 count=8 status=none; [ $scheme = MBR ] || dd if=d.img bs=512 skip=1 count=33 status=none; } | sha256sum; }
+    d=$(data); h=$(head_of); k=$(kept)
+    # an update that was cut off: no boot code, no core.img, half an EFI partition
+    dd if=/dev/zero of=d.img bs=1 count=384 conv=notrunc status=none
+    dd if=/dev/zero of=d.img bs=512 seek=$core count=1000 conv=notrunc status=none
+    dd if=/dev/zero of=d.img bs=512 seek=$s2 count=30000 conv=notrunc status=none
+    [ "$(run update d.img "$VENTOY_TGZ" | tail -1)" = updated ] || { echo "FAIL update $scheme"; run update d.img "$VENTOY_TGZ"; exit 1; }
+    [ "$(data)" = "$d" ] || { echo "FAIL update $scheme changed the data"; exit 1; }
+    [ "$(kept)" = "$k" ] || { echo "FAIL update $scheme changed the table or identifiers"; exit 1; }
+    [ "$(head_of)" = "$h" ] || { echo "FAIL update $scheme boot code differs from a new install"; exit 1; }
+    dd if=d.img bs=512 skip=$s2 count=$n2 status=none | cmp - efi.img
+    echo "ok Ventoy $scheme update keeps the data"
+  done
+  rm -f d.img; truncate -s 8G d.img; run format d.img FAT32 MBR >/dev/null; before=$(dd if=d.img bs=1M count=64 status=none | sha256sum)
+  run update d.img "$VENTOY_TGZ" | grep -q "^refused" || { echo "FAIL update of another drive"; exit 1; }
+  [ "$(dd if=d.img bs=1M count=64 status=none | sha256sum)" = "$before" ]
+  echo "ok update refuses a drive without Ventoy"
+  rm -f d.img p1.img efi.img keep.iso
   # Boot menu themes: folders and files on the image partition, other settings kept.
   truncate -s 8G d.img
   run ventoy d.img MBR vc "file://$VENTOY_TGZ" >/dev/null

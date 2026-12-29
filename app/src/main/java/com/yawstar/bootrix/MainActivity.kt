@@ -37,6 +37,7 @@ import com.yawstar.bootrix.core.OsName
 import com.yawstar.bootrix.core.ExtImage
 import com.yawstar.bootrix.core.PersistKind
 import com.yawstar.bootrix.core.Persistence
+import com.yawstar.bootrix.core.Ventoy
 import com.yawstar.bootrix.core.Progress
 import android.view.WindowManager
 import com.yawstar.bootrix.core.PartitionSpec
@@ -137,6 +138,7 @@ private val OS_LOGOS = mapOf(
 /** What Ventoy can start from. */
 private val BOOTABLE = listOf(".iso", ".wim", ".img", ".vhd", ".vhdx", ".efi")
 private const val VERIFYING = "Verifying" // stage name used by the core engine
+private val UPDATE_WRITING = listOf("Planning", "Writing", "Finishing", "Verifying")
 private const val ACTION_INFO_PERMISSION = "com.yawstar.bootrix.USB_INFO_PERMISSION"
 
 /** What is on a drive that already has Ventoy. */
@@ -232,6 +234,10 @@ class MainActivity : Activity() {
     private lateinit var menuTile: LinearLayout
     private var menuPage: Dialog? = null
     private lateinit var persistTile: LinearLayout
+    private lateinit var updateTile: LinearLayout
+    private lateinit var updateDetail: TextView
+    /** Drives that have Ventoy, by name, with the version on them ("" when it cannot be read). */
+    private val installed = HashMap<String, String>()
     private var persistPage: Dialog? = null
     private lateinit var themeName: TextView
     private var themePage: Dialog? = null
@@ -754,6 +760,11 @@ class MainActivity : Activity() {
         }
         ventoyCard.addView(more)
         ventoyCard.addView(about)
+        // Its own row: it must also show on a drive whose boot files cannot be read.
+        updateDetail = text("", 12f, p.muted)
+        updateTile = pageTile(R.drawable.ic_refresh, R.string.ventoy_update, updateDetail) { confirmUpdate() }
+        updateTile.visibility = View.GONE
+        ventoyCard.addView(updateTile, spaced(8))
         // Only for a drive that already has Ventoy.
         ventoyContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         ventoyList = text("", 13f, p.text)
@@ -981,6 +992,7 @@ class MainActivity : Activity() {
             Task.SCAN -> R.string.work_scan
             Task.CAPACITY -> R.string.work_capacity
             Task.VENTOY -> R.string.work_ventoy
+            Task.VENTOY_UPDATE -> R.string.work_ventoy_update
             Task.ADD_ISO -> R.string.work_copy
         })
         val number = when (stage) { "Checking drive" -> 1; "Writing", "Copying", "Finishing" -> 2; VERIFYING -> 3; else -> 0 }
@@ -997,6 +1009,9 @@ class MainActivity : Activity() {
         else getString(R.string.step_name, stage)
         workButton.text = getString(if (stage == VERIFYING) R.string.skip_verify else R.string.cancel)
         workButton.isEnabled = !(stage == VERIFYING && FlashState.skipVerify)
+        // Once an update writes, stopping it would leave a drive that does not boot.
+        if (FlashState.task == Task.VENTOY_UPDATE && UPDATE_WRITING.any { stage.startsWith(it) }) workButton.isEnabled = false
+        workButton.alpha = if (workButton.isEnabled) 1f else 0.4f
         val total = FlashState.total
         val done = FlashState.done
         workBar.setFraction(if (total > 0) done.toFloat() / total else FlashState.percent / 100f)
@@ -1153,6 +1168,16 @@ class MainActivity : Activity() {
     private fun updateVentoyContent() {
         val content = selectedDevice()?.takeIf { it.deviceName !in ejected }?.let { ventoyDrives[it.deviceName] }
         ventoyContent.visibility = if (content == null) View.GONE else View.VISIBLE
+        val old = selectedDevice()?.takeIf { it.deviceName !in ejected }?.let { installed[it.deviceName] }
+        updateTile.visibility = if (old == null) View.GONE else View.VISIBLE
+        if (old != null) {
+            val new = VentoyStore.selected(this).version
+            updateDetail.text = when (old) {
+                "" -> getString(R.string.ventoy_repair)
+                new -> getString(R.string.ventoy_same, old)
+                else -> getString(R.string.ventoy_change, old, new)
+            }
+        }
         // A drive is only "managed" once it has Ventoy; before that the step is installing it.
         ventoyHeading.setText(if (content == null) R.string.install_ventoy else R.string.iso_files)
         ventoyIntro.visibility = if (content == null) View.VISIBLE else View.GONE
@@ -2391,8 +2416,9 @@ class MainActivity : Activity() {
         themeTile.alpha = 1f
         menuTile.alpha = 1f
         persistTile.alpha = 1f
+        updateTile.alpha = 1f
         if (busy) {
-            listOf<View>(usbBox, modeStep, optionsCard, libraryTile, themeTile, menuTile, persistTile, addButton, start).forEach { enable(it, false) }
+            listOf<View>(usbBox, modeStep, optionsCard, libraryTile, themeTile, menuTile, persistTile, updateTile, addButton, start).forEach { enable(it, false) }
             setEnabledDeep(imageCard, true)
         }
         stepHint.text = when {
@@ -2504,6 +2530,16 @@ class MainActivity : Activity() {
                 if (result.uefiOnly) R.string.next_choose_uefi else R.string.next_choose,
                 if (result.verifySkipped) listOf(getString(R.string.ready_unverified)) else emptyList()
             ) { eject() }
+        }
+        val updated = FlashState.updated
+        if (updated != null && !FlashState.running) {
+            FlashState.updated = null
+            AlertDialog.Builder(this)
+                .setTitle(R.string.ventoy_updated_title)
+                .setMessage(getString(R.string.ventoy_updated, updated))
+                .setPositiveButton(R.string.eject) { _, _ -> eject() }
+                .setNegativeButton(R.string.close, null)
+                .showThemed()
         }
         if (FlashState.ventoyDone && !FlashState.running) {
             FlashState.ventoyDone = false
@@ -2621,8 +2657,10 @@ class MainActivity : Activity() {
                         } catch (e: BootrixException) {
                             VentoyContent(emptyList(), 0, 0, e.message)
                         }
+                        val existing = runCatching { Ventoy.existing(dev) }.getOrNull()
                         runOnUiThread {
                             if (content == null) ventoyDrives.remove(name) else ventoyDrives[name] = content
+                            if (existing == null) installed.remove(name) else installed[name] = summary?.ventoy.orEmpty()
                         }
                         Triple(lines.joinToString("\n"), bytes, summary)
                     }
@@ -2863,6 +2901,25 @@ class MainActivity : Activity() {
         FlashState.pending = FlashJob(device, task, iso, options, partitions, fullCheck.isChecked,
             isoSystem?.let { "$it\n$isoName" } ?: isoName)
         startForegroundService(Intent(this, FlashService::class.java))
+    }
+
+    /** Asks before the boot files of the drive are replaced; the files on it are not touched. */
+    private fun confirmUpdate() {
+        val device = selectedDevice() ?: return
+        if (FlashState.running || writing || reconnecting || warning?.isShowing == true) return
+        if (!usb.hasPermission(device)) return requestUsb(device, ACTION_INFO_PERMISSION)
+        val version = VentoyStore.selected(this).version
+        warning = AlertDialog.Builder(this)
+            .setTitle(R.string.ventoy_update_title)
+            .setMessage(getString(R.string.ventoy_update_message, version))
+            .setPositiveButton(R.string.ventoy_update) { _, _ ->
+                if (FlashState.running) return@setPositiveButton
+                val options = FlashOptions(WriteMode.values()[0], PartitionScheme.values()[0], false, true, "BOOTRIX")
+                FlashState.pending = FlashJob(device, Task.VENTOY_UPDATE, null, options)
+                startForegroundService(Intent(this, FlashService::class.java))
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .showThemed()
     }
 
     private fun skipVerification() {

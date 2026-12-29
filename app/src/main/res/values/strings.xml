@@ -379,4 +379,13 @@
     <string name="persist_missing">The file is not on the drive.</string>
     <string name="persist_mismatch">This file is labelled %1$s, but this system usually looks for %2$s.</string>
     <string name="persist_delete_message">Delete %1$s? Everything saved in it is lost.</string>
+    <string name="ventoy_update">Update Ventoy</string>
+    <string name="work_ventoy_update">Updating Ventoy</string>
+    <string name="ventoy_change">On the drive: %1$s → %2$s. Your files are kept.</string>
+    <string name="ventoy_same">%1$s is on the drive. Writes the boot files again; your files are kept.</string>
+    <string name="ventoy_repair">The boot files cannot be read. Writes them again; your files are kept.</string>
+    <string name="ventoy_update_title">Update Ventoy?</string>
+    <string name="ventoy_update_message">Only the Ventoy boot files are replaced, with version %1$s. ISO files, themes and settings stay.\n\nSecure Boot support is turned on, as on a new install. Do not unplug the drive until it is done. If it is interrupted, run the update again.</string>
+    <string name="ventoy_updated_title">Ventoy updated</string>
+    <string name="ventoy_updated">The drive now has Ventoy %1$s. Your files were not changed.</string>
 </resources>
