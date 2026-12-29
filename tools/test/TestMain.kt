@@ -185,6 +185,13 @@ fun main(a: Array<String>) {
                 theme?.let { java.io.File(a[3], "theme_${it.id}_select.png").readBytes() })
             println("[$before] -> [${VentoyTheme.current(volume)}]")
         }
+        "ventoybg" -> {
+            // ventoybg <disk image> <out file>: the background of Ventoy's own menu
+            val dev = FileDev(a[1])
+            val parts = ArrayList<Pair<Long, Long>>()
+            DriveDetails.describe(dev, parts)
+            java.io.File(a[2]).writeBytes(DriveDetails.ventoyBackground(dev, parts)!!)
+        }
         "exput" -> {
             // exput <exFAT image> <path on the volume> <file>
             val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))

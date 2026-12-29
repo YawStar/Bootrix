@@ -51,7 +51,7 @@
     <string name="err_other_title">မပြီးမြောက်ပါ</string>
     <string name="err_other">အောက်ပါ အသေးစိတ်ကို ကြည့်ပါ။</string>
     <string name="eject">ဖြုတ်မည်</string>
-    <string name="ejected">ဖြုတ်ပြီးပါပြီ။ USB ကို ဆွဲထုတ်နိုင်ပါပြီ။</string>
+    <string name="ejected">ဖြုတ်ပြီးပါပြီ။ USB ကို ဆွဲထုတ်နိုင်ပါပြီ၊ ဆက်သုံးလိုပါက ပြန်ချိတ်မည် ကို နှိပ်ပါ။</string>
     <string name="ejecting">ဖြုတ်နေသည်…</string>
     <string name="reading_drive">USB ကို ဖတ်နေသည်…</string>
     <string name="need_permission">အချက်အလက် အပြည့်ကြည့်ရန် USB ခွင့်ပြုပါ။</string>
@@ -292,4 +292,7 @@
     <string name="theme_writing">ရေးနေသည်… drive ကို မလှုပ်ပါနှင့်</string>
     <string name="theme_written">Theme ကို drive ထဲ ရေးပြီးပါပြီ။</string>
     <string name="theme_failed">Theme ရေး၍ မရပါ: %1$s</string>
+    <string name="reconnect">ပြန်ချိတ်မည်</string>
+    <string name="reconnecting">ပြန်ချိတ်နေသည်…</string>
+    <string name="reconnect_failed">Drive ပြန်ချိတ်၍ မရပါ။ ဖြုတ်ပြီး ပြန်တပ်ပါ။</string>
 </resources>

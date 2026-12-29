@@ -52,7 +52,7 @@
     <string name="err_other_title">Could not finish</string>
     <string name="err_other">See the detail below.</string>
     <string name="eject">Eject</string>
-    <string name="ejected">Ejected. It is safe to unplug the drive.</string>
+    <string name="ejected">Ejected. Unplug the drive, or tap Reconnect to keep using it.</string>
     <string name="ejecting">Ejecting…</string>
     <string name="reading_drive">Reading drive…</string>
     <string name="need_permission">Allow USB access to see full details.</string>
@@ -294,4 +294,7 @@
     <string name="theme_writing">Writing… keep the drive still</string>
     <string name="theme_written">Theme written to the drive.</string>
     <string name="theme_failed">Could not write the theme: %1$s</string>
+    <string name="reconnect">Reconnect</string>
+    <string name="reconnecting">Reconnecting…</string>
+    <string name="reconnect_failed">The drive did not come back. Unplug it and plug it in again.</string>
 </resources>

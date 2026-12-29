@@ -77,6 +77,23 @@ object DriveDetails {
 
     /** The version written in /grub/grub.cfg on a FAT16 VTOYEFI partition, or null. */
     private fun ventoyVersion(dev: BlockDevice, start: Long): String? {
+        val config = efiFile(dev, start, listOf("GRUB       ", "GRUB    CFG"), 200_000) ?: return null
+        val text = String(config, Charsets.US_ASCII) // set far down the file
+        return Regex("VENTOY_VERSION=\"([0-9.]+)\"").find(text)?.groupValues?.get(1)
+    }
+
+    /**
+     * The picture behind Ventoy's own boot menu, read from the drive for a preview, or null.
+     * [parts] are the partitions that [describe] found.
+     */
+    fun ventoyBackground(dev: BlockDevice, parts: List<Pair<Long, Long>>): ByteArray? {
+        val efi = parts.getOrNull(1) ?: return null
+        val path = listOf("GRUB       ", "THEMES     ", "VENTOY     ", "BACKGR~1PNG")
+        return efiFile(dev, efi.first, path, 2 shl 20)
+    }
+
+    /** A file of the VTOYEFI partition, found by its 8.3 names; at most [limit] bytes of it. */
+    private fun efiFile(dev: BlockDevice, start: Long, path: List<String>, limit: Int): ByteArray? {
         val b = read(dev, start, 1) ?: return null
         if (fileSystem(b) != "FAT16" || String(b, 43, 11, Charsets.US_ASCII).trim() != "VTOYEFI") return null
         val spc = b.u8(13)
@@ -86,23 +103,30 @@ object DriveDetails {
         if (spc == 0 || rootSectors !in 1..64) return null
         val fat = read(dev, fatAt, minOf(b.le16(22), 256)) ?: return null
 
-        fun chain(first: Int, limit: Int): ByteArray {
+        fun chain(first: Int, most: Int): ByteArray {
             val out = java.io.ByteArrayOutputStream()
             var c = first
-            while (c >= 2 && c < 0xFFF0 && c * 2 + 1 < fat.size && out.size() < limit) {
+            while (c >= 2 && c < 0xFFF0 && c * 2 + 1 < fat.size && out.size() < most) {
                 out.write(read(dev, rootAt + rootSectors + (c - 2L) * spc, spc) ?: break)
                 c = fat.le16(c * 2)
             }
             return out.toByteArray()
         }
-        fun find(dir: ByteArray, name: String): Int? = (0..dir.size - 32 step 32)
-            .firstOrNull { String(dir, it, 11, Charsets.US_ASCII) == name }?.let { dir.le16(it + 26) }
 
-        val root = read(dev, rootAt, rootSectors) ?: return null
-        val grub = find(root, "GRUB       ") ?: return null
-        val config = find(chain(grub, 65536), "GRUB    CFG") ?: return null
-        val text = String(chain(config, 200_000), Charsets.US_ASCII) // set far down the file
-        return Regex("VENTOY_VERSION=\"([0-9.]+)\"").find(text)?.groupValues?.get(1)
+        var dir = read(dev, rootAt, rootSectors) ?: return null
+        for ((depth, name) in path.withIndex()) {
+            val at = (0..dir.size - 32 step 32)
+                .firstOrNull { String(dir, it, 11, Charsets.US_ASCII) == name } ?: return null
+            val first = dir.le16(at + 26)
+            if (depth < path.lastIndex) dir = chain(first, 65536)
+            else {
+                val size = dir.le32(at + 28)
+                if (size <= 0 || size > limit) return null
+                val data = chain(first, size.toInt())
+                return if (data.size >= size) data.copyOf(size.toInt()) else null
+            }
+        }
+        return null
     }
 
     private fun read(dev: BlockDevice, lba: Long, sectors: Int): ByteArray? {

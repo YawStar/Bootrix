@@ -63,6 +63,11 @@ if [ -n "$VENTOY_TGZ" ]; then
   # Boot menu themes: folders and files on the image partition, other settings kept.
   truncate -s 8G d.img
   run ventoy d.img MBR vc "file://$VENTOY_TGZ" >/dev/null
+  run ventoybg d.img bg.png
+  tar -xzOf "$VENTOY_TGZ" --wildcards '*/ventoy.disk.img.xz' | xz -dc >efi.img
+  mcopy -n -i efi.img ::/grub/themes/ventoy/background.png want.png
+  cmp bg.png want.png || { echo "FAIL Ventoy background"; exit 1; }
+  rm -f efi.img
   read s1 n1 <<<"$(sfdisk -q -l -o Start,Sectors d.img | tail -2 | head -1 | xargs)"
   raw="$ROOT/app/src/main/res/raw"
   [ "$(run theme d.img yawstar "$raw")" = "[] -> [yawstar]" ]

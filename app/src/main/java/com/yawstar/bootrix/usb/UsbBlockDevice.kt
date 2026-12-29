@@ -60,7 +60,8 @@ class UsbBlockDevice private constructor(
                 it.interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE && it.interfaceProtocol == 0x50
             }
 
-        fun open(manager: UsbManager, device: UsbDevice): UsbBlockDevice {
+        /** [load] first asks an ejected drive to take its medium back. */
+        fun open(manager: UsbManager, device: UsbDevice, load: Boolean = false): UsbBlockDevice {
             val iface = storageInterface(device) ?: throw BootrixException("Not a USB storage device")
             val endpoints = (0 until iface.endpointCount).map { iface.getEndpoint(it) }
                 .filter { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
@@ -74,7 +75,7 @@ class UsbBlockDevice private constructor(
             }
             val dev = UsbBlockDevice(manager, device, conn, iface, input, output)
             try {
-                dev.init()
+                dev.init(load)
             } catch (e: Exception) {
                 dev.close()
                 throw e
@@ -89,12 +90,19 @@ class UsbBlockDevice private constructor(
         val kind: ErrorKind = ErrorKind.NOT_RESPONDING
     ) : Exception(message)
 
-    private fun init() {
+    private fun init(load: Boolean) {
         val inquiry = ByteArray(36)
         command(byteArrayOf(0x12, 0, 0, 0, 36, 0), inquiry, 0, 36, true)
         model = String(inquiry, 8, 24, Charsets.US_ASCII).trim().replace(Regex("\\s+"), " ")
         revision = String(inquiry, 32, 4, Charsets.US_ASCII).trim()
         removableMedia = inquiry[1].toInt() and 0x80 != 0
+
+        // START STOP UNIT with LoEj and Start: the reverse of eject().
+        if (load) try {
+            command(byteArrayOf(0x1B, 0, 0, 0, 0x03, 0), ByteArray(0), 0, 0, false, retries = 1)
+        } catch (e: BootrixException) {
+            // A drive without an eject mechanism was never stopped.
+        }
 
         var ready = false
         var attempt = 0

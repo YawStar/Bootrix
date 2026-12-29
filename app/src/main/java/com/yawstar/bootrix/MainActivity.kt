@@ -221,6 +221,7 @@ class MainActivity : Activity() {
     /** Drive and file that [imageCard] belongs to. */
     private var checkedImage: Pair<String, String>? = null
     private var writing = false
+    private var reconnecting = false
     private lateinit var ventoyHeading: TextView
     private lateinit var ventoyIntro: TextView
     private lateinit var detailsButton: Button
@@ -663,7 +664,9 @@ class MainActivity : Activity() {
         }
         usbCard.addView(driveBar, LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         detailsButton = iconButton(R.string.details, R.drawable.ic_info, p.button) { showDetails() }
-        ejectButton = iconButton(R.string.eject, R.drawable.ic_eject, p.primary) { eject() }
+        ejectButton = iconButton(R.string.eject, R.drawable.ic_eject, p.primary) {
+            if (selectedDevice()?.deviceName in ejected) reconnect() else eject()
+        }
         val row = buttonRow(
             detailsButton,
             iconButton(R.string.refresh, R.drawable.ic_refresh, p.button) { asked.clear(); refreshDevices() },
@@ -1311,6 +1314,7 @@ class MainActivity : Activity() {
     private fun openThemes() {
         if (FlashState.running || writing || themePage?.isShowing == true) return
         var chosen = content()?.theme ?: return
+        var defaultPicture: ImageView? = null
         val built = fullPage(R.string.boot_theme) {
             if (writing) toast(getString(R.string.theme_writing))
             !writing
@@ -1361,11 +1365,14 @@ class MainActivity : Activity() {
                 addView(mark)
             })
             val preview = THEME_PREVIEWS[id]
-            if (preview == null) card.addView(text(getString(R.string.theme_default_hint), 12f, p.muted))
-            else card.addView(ImageView(this).apply {
-                setImageResource(preview)
-                adjustViewBounds = true
-            }, spaced(4))
+            val picture = ImageView(this).apply { adjustViewBounds = true }
+            if (preview != null) picture.setImageResource(preview)
+            else {
+                card.addView(text(getString(R.string.theme_default_hint), 12f, p.muted))
+                picture.visibility = View.GONE // until it has been read from the drive
+                defaultPicture = picture
+            }
+            card.addView(picture, spaced(4))
             rows[id] = radio to mark
             body.addView(card, spaced(10))
         }
@@ -1386,6 +1393,28 @@ class MainActivity : Activity() {
         themeRefresh = ::refresh
         refresh()
         page.show()
+        defaultPicture?.let { showDefaultMenu(it) }
+    }
+
+    /** Draws Ventoy's own menu over the background that this drive carries. */
+    private fun showDefaultMenu(into: ImageView) {
+        val device = selectedDevice() ?: return
+        val version = driveSummary?.ventoy.orEmpty()
+        Thread {
+            val picture = runCatching {
+                synchronized(FlashState.usbLock) {
+                    UsbBlockDevice.open(usb, device).use { dev ->
+                        val parts = ArrayList<Pair<Long, Long>>()
+                        DriveDetails.describe(dev, parts)
+                        DriveDetails.ventoyBackground(dev, parts)
+                    }
+                }
+            }.getOrNull()?.let { VentoyPreview.draw(it, version) } ?: return@Thread
+            runOnUiThread {
+                into.setImageBitmap(picture)
+                into.visibility = View.VISIBLE
+            }
+        }.start()
     }
 
     private fun writeTheme(device: UsbDevice, theme: BootTheme?) {
@@ -1695,7 +1724,11 @@ class MainActivity : Activity() {
         // With no drive there is nothing to describe or eject; only Refresh is of use.
         val device = selectedDevice()
         enable(detailsButton, !running && device != null)
-        enable(ejectButton, !running && device != null && device.deviceName !in ejected)
+        // After an eject the same button brings the drive back.
+        val out = device != null && device.deviceName in ejected
+        label(ejectButton, if (out) R.string.reconnect else R.string.eject,
+            if (out) R.drawable.ic_refresh else R.drawable.ic_eject, p.primary)
+        enable(ejectButton, !running && device != null && !reconnecting)
         updateVentoyContent()
         enable(ventoyCard, !running && ready)
         enable(optionsCard, !running && ready && (!flash || haveIso))
@@ -1955,6 +1988,32 @@ class MainActivity : Activity() {
                 }.onFailure {
                     driveInfo = basic.toString()
                     setSummary(it.message ?: "Cannot read the drive", color = p.danger)
+                }
+            }
+        }.start()
+    }
+
+    /** Takes an ejected drive back without it being unplugged. */
+    private fun reconnect() {
+        val device = selectedDevice() ?: return toast(getString(R.string.no_usb))
+        if (FlashState.running || reconnecting) return
+        if (!usb.hasPermission(device)) return requestUsb(device, ACTION_INFO_PERMISSION)
+        reconnecting = true
+        applyState()
+        setSummary(getString(R.string.reconnecting))
+        Thread {
+            val result = runCatching {
+                synchronized(FlashState.usbLock) { UsbBlockDevice.open(usb, device, load = true).use { } }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                reconnecting = false
+                result.onSuccess {
+                    ejected.remove(device.deviceName)
+                    showDriveInfo()
+                }.onFailure {
+                    applyState()
+                    setSummary(getString(R.string.reconnect_failed), color = p.warn)
                 }
             }
         }.start()
