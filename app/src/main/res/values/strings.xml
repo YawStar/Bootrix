@@ -297,4 +297,8 @@
     <string name="reconnect">Reconnect</string>
     <string name="reconnecting">Reconnecting…</string>
     <string name="reconnect_failed">The drive did not come back. Unplug it and plug it in again.</string>
+    <string name="theme_photo">Custom image</string>
+    <string name="theme_photo_hint">Your own picture behind the menu. The middle of it is used (4:3).</string>
+    <string name="choose_picture">Choose image</string>
+    <string name="picture_failed">This picture cannot be used</string>
 </resources>

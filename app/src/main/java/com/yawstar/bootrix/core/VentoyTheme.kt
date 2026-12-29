@@ -9,10 +9,21 @@ class BootTheme(val id: String, val title: String, val accent: String, val item:
  * in that file are kept.
  */
 object VentoyTheme {
+    /** The theme built from a picture of the user. */
+    const val PHOTO = "photo"
+
     val ALL = listOf(
         BootTheme("yawstar", "YawStar", "#22D3EE", "#C0C7D1", "#FFFFFF"),
         BootTheme("midnight", "Midnight", "#22D3EE", "#9FB8C8", "#FFFFFF"),
-        BootTheme("terminal", "Terminal", "#4ADE80", "#9BD8AC", "#FFFFFF")
+        BootTheme("terminal", "Terminal", "#4ADE80", "#9BD8AC", "#FFFFFF"),
+        BootTheme("aubergine", "Aubergine", "#F58A52", "#E4C7D9", "#FFFFFF"),
+        BootTheme("blueprint", "Blueprint", "#9CD3FF", "#CBE6FF", "#FFFFFF"),
+        BootTheme("console", "Console", "#FFB000", "#D9A441", "#FFFFFF"),
+        BootTheme("glacier", "Glacier", "#7FCBF5", "#C3DDEE", "#FFFFFF"),
+        BootTheme("mint", "Mint", "#6EE7B7", "#BFE8D5", "#FFFFFF"),
+        BootTheme("paper", "Paper", "#8A3B12", "#2B2620", "#FFFFFF"),
+        // The user's own picture; the app prepares its background.
+        BootTheme(PHOTO, "Custom image", "#22D3EE", "#E5E7EB", "#FFFFFF")
     )
 
     /** What [current] says for a theme that did not come from this app. */
@@ -71,7 +82,7 @@ object VentoyTheme {
     fun text(t: BootTheme): String = buildString {
         append("desktop-image: \"background.png\"\n")
         append("title-text: \" \"\n")
-        append("message-color: \"${t.selected}\"\n\n")
+        append("message-color: \"${t.item}\"\n\n")
         append("+ boot_menu {\n")
         append("    left = 10%\n    width = 80%\n    top = 30%\n    height = 50%\n")
         append("    item_color = \"${t.item}\"\n    selected_item_color = \"${t.selected}\"\n")

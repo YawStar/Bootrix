@@ -313,15 +313,17 @@ class UsbBlockDevice private constructor(
         null
     }
 
-    /** Flushes, unlocks and ejects the medium so that it is safe to unplug. */
+    /**
+     * Makes the drive safe to unplug: its cache is written out and removal allowed. The
+     * medium is not stopped, because many sticks only wake from that when replugged, and
+     * the app can then take the drive back.
+     */
     fun eject() {
         flush()
-        for (cdb in listOf(byteArrayOf(0x1E, 0, 0, 0, 0, 0), byteArrayOf(0x1B, 0, 0, 0, 0x02, 0))) {
-            try {
-                command(cdb, ByteArray(0), 0, 0, false, retries = 1)
-            } catch (e: BootrixException) {
-                // Many sticks have no eject mechanism; the flush above is what matters.
-            }
+        try {
+            command(byteArrayOf(0x1E, 0, 0, 0, 0, 0), ByteArray(0), 0, 0, false, retries = 1)
+        } catch (e: BootrixException) {
+            // Many sticks cannot lock their medium in the first place.
         }
     }
 

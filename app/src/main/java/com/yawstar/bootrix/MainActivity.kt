@@ -81,17 +81,30 @@ import com.yawstar.bootrix.usb.UsbBlockDevice
 private const val ACTION_PERMISSION = "com.yawstar.bootrix.USB_PERMISSION"
 private const val PICK_ISO = 1
 private const val PICK_FILES = 2
+private const val PICK_PICTURE = 3
 private val SUCCESS = Color.parseColor("#22C55E")
 private val THEME_PREVIEWS = mapOf(
     "yawstar" to R.drawable.theme_preview_yawstar,
     "midnight" to R.drawable.theme_preview_midnight,
-    "terminal" to R.drawable.theme_preview_terminal
+    "terminal" to R.drawable.theme_preview_terminal,
+    "aubergine" to R.drawable.theme_preview_aubergine,
+    "blueprint" to R.drawable.theme_preview_blueprint,
+    "console" to R.drawable.theme_preview_console,
+    "glacier" to R.drawable.theme_preview_glacier,
+    "mint" to R.drawable.theme_preview_mint,
+    "paper" to R.drawable.theme_preview_paper
 )
 /** Background and selection bar of each theme. */
 private val THEME_ART = mapOf(
     "yawstar" to (R.raw.theme_yawstar_bg to R.raw.theme_yawstar_select),
     "midnight" to (R.raw.theme_midnight_bg to R.raw.theme_midnight_select),
-    "terminal" to (R.raw.theme_terminal_bg to R.raw.theme_terminal_select)
+    "terminal" to (R.raw.theme_terminal_bg to R.raw.theme_terminal_select),
+    "aubergine" to (R.raw.theme_aubergine_bg to R.raw.theme_aubergine_select),
+    "blueprint" to (R.raw.theme_blueprint_bg to R.raw.theme_blueprint_select),
+    "console" to (R.raw.theme_console_bg to R.raw.theme_console_select),
+    "glacier" to (R.raw.theme_glacier_bg to R.raw.theme_glacier_select),
+    "mint" to (R.raw.theme_mint_bg to R.raw.theme_mint_select),
+    "paper" to (R.raw.theme_paper_bg to R.raw.theme_paper_select)
 )
 
 private val OS_LOGOS = mapOf(
@@ -211,6 +224,8 @@ class MainActivity : Activity() {
     private var themePage: Dialog? = null
     /** Brings the open theme page up to date with the drive. */
     private var themeRefresh: (() -> Unit)? = null
+    /** Tells the open theme page that the user's picture has changed. */
+    private var pictureChosen: (() -> Unit)? = null
     private var libraryUsage: LinearLayout? = null
     private lateinit var imageCard: ChecksumCard
     /** The buttons of the images on a Ventoy drive; off while the drive is in use. */
@@ -1305,6 +1320,7 @@ class MainActivity : Activity() {
     private fun themeTitle(id: String) = when (id) {
         "" -> getString(R.string.theme_default)
         VentoyTheme.CUSTOM -> getString(R.string.theme_custom)
+        VentoyTheme.PHOTO -> getString(R.string.theme_photo)
         else -> VentoyTheme.ALL.first { it.id == id }.title
     }
 
@@ -1315,6 +1331,8 @@ class MainActivity : Activity() {
         if (FlashState.running || writing || themePage?.isShowing == true) return
         var chosen = content()?.theme ?: return
         var defaultPicture: ImageView? = null
+        // A newly chosen picture can be written even when the photo theme is already current.
+        var newPicture = false
         val built = fullPage(R.string.boot_theme) {
             if (writing) toast(getString(R.string.theme_writing))
             !writing
@@ -1335,7 +1353,10 @@ class MainActivity : Activity() {
                 row.second.visibility = if (id == current) View.VISIBLE else View.GONE
             }
             apply.setText(if (writing) R.string.theme_writing else R.string.theme_apply)
-            enable(apply, !writing && chosen != current && chosen != VentoyTheme.CUSTOM)
+            val photo = chosen == VentoyTheme.PHOTO
+            val changed = chosen != current || (photo && newPicture)
+            enable(apply, !writing && changed && chosen != VentoyTheme.CUSTOM &&
+                (!photo || CustomTheme.file(this).exists()))
         }
         (listOf<BootTheme?>(null) + VentoyTheme.ALL).forEach { theme ->
             val id = theme?.id ?: ""
@@ -1367,7 +1388,27 @@ class MainActivity : Activity() {
             val preview = THEME_PREVIEWS[id]
             val picture = ImageView(this).apply { adjustViewBounds = true }
             if (preview != null) picture.setImageResource(preview)
-            else {
+            else if (id == VentoyTheme.PHOTO) {
+                card.addView(text(getString(R.string.theme_photo_hint), 12f, p.muted))
+                card.addView(iconButton(R.string.choose_picture, R.drawable.ic_add_circle, p.button) {
+                    if (!writing) {
+                        chosen = id
+                        refresh()
+                        pickPicture()
+                    }
+                }, spaced(4))
+                fun show() {
+                    val drawn = CustomTheme.preview(this)
+                    picture.setImageBitmap(drawn)
+                    picture.visibility = if (drawn == null) View.GONE else View.VISIBLE
+                }
+                show()
+                pictureChosen = {
+                    newPicture = true
+                    show()
+                    refresh()
+                }
+            } else {
                 card.addView(text(getString(R.string.theme_default_hint), 12f, p.muted))
                 picture.visibility = View.GONE // until it has been read from the drive
                 defaultPicture = picture
@@ -1387,6 +1428,7 @@ class MainActivity : Activity() {
             if (themePage === page) {
                 themePage = null
                 themeRefresh = null
+                pictureChosen = null
             }
         }
         themePage = page
@@ -1423,12 +1465,16 @@ class MainActivity : Activity() {
         applyState()
         Thread {
             val result = runCatching {
-                val art = theme?.let { THEME_ART.getValue(it.id) }
                 fun raw(id: Int) = resources.openRawResource(id).use { it.readBytes() }
+                // The photo theme takes its background from the user and its bar from YawStar.
+                val photo = theme?.id == VentoyTheme.PHOTO
+                val art = theme?.let { THEME_ART[if (photo) "yawstar" else it.id]!! }
+                val background = if (photo) CustomTheme.file(this).readBytes() else art?.let { raw(it.first) }
+                val select = art?.let { raw(it.second) }
                 synchronized(FlashState.usbLock) {
                     UsbBlockDevice.open(usb, device).use { dev ->
                         val volume = ventoyVolume(dev)
-                        VentoyTheme.apply(volume, theme, art?.let { raw(it.first) }, art?.let { raw(it.second) })
+                        VentoyTheme.apply(volume, theme, background, select)
                         dev.flush()
                         VentoyContent(volume.entries.toList(), volume.freeBytes, volume.totalBytes, theme = theme?.id ?: "")
                     }
@@ -1443,6 +1489,23 @@ class MainActivity : Activity() {
                 }.onFailure { toast(getString(R.string.theme_failed, it.message ?: it.javaClass.simpleName)) }
                 applyState()
                 showDriveInfo() // the free space on the drive card has changed
+            }
+        }.start()
+    }
+
+    private fun pickPicture() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+        startActivityForResult(i, PICK_PICTURE)
+    }
+
+    /** Frames the picked picture for the boot menu, off the main thread. */
+    private fun usePicture(uri: Uri) {
+        Thread {
+            val result = runCatching { CustomTheme.save(this, uri) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                result.onSuccess { pictureChosen?.invoke() }
+                    .onFailure { toast(getString(R.string.picture_failed)) }
             }
         }.start()
     }
@@ -2069,6 +2132,7 @@ class MainActivity : Activity() {
             return
         }
         val uri = data?.data ?: return
+        if (requestCode == PICK_PICTURE && resultCode == RESULT_OK) usePicture(uri)
         if (requestCode == PICK_ISO && resultCode == RESULT_OK) setIso(uri)
     }
 

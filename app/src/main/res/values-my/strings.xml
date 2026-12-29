@@ -295,4 +295,8 @@
     <string name="reconnect">ပြန်ချိတ်မည်</string>
     <string name="reconnecting">ပြန်ချိတ်နေသည်…</string>
     <string name="reconnect_failed">Drive ပြန်ချိတ်၍ မရပါ။ ဖြုတ်ပြီး ပြန်တပ်ပါ။</string>
+    <string name="theme_photo">ကိုယ့်ဓာတ်ပုံ</string>
+    <string name="theme_photo_hint">Menu နောက်ခံအဖြစ် ကိုယ့်ပုံကို သုံးမည်။ ပုံ၏ အလယ်ပိုင်း (4:3) ကို ယူသည်။</string>
+    <string name="choose_picture">ပုံရွေးမည်</string>
+    <string name="picture_failed">ဤပုံကို သုံး၍ မရပါ</string>
 </resources>
