@@ -126,6 +126,31 @@ else
   echo "skipped: set VENTOY_TGZ to the official ventoy linux archive"
 fi
 
+echo "== persistence files"
+# e2fsck finds nothing to repair in any size or family
+for spec in "64 UBUNTU" "129 KALI" "512 MX" "1024 ARCH" "4096 KALI" "17000 UBUNTU"; do
+  set -- $spec; rm -f p.dat; run extimage p.dat $1 $2
+  e2fsck -fn p.dat >fsck.log 2>&1 || { cat fsck.log; echo "FAIL ext $spec"; exit 1; }
+  echo "ok ext $spec"
+done
+rm -f p.dat; run extimage p.dat 256 KALI
+[ "$(debugfs -R 'cat /persistence.conf' p.dat 2>/dev/null)" = "/ union" ] || { echo "FAIL persistence.conf"; exit 1; }
+# on a drive that holds old data, so that nothing relies on free space being zero
+rm -f x.img; truncate -s 600M x.img; mkfs.exfat -q -L Ventoy x.img >/dev/null
+head -c 400000000 /dev/urandom > junk.bin; run exadd x.img 0 junk.bin >/dev/null; run exdelete x.img junk.bin >/dev/null
+: > ubuntu.iso; run exadd x.img 0 ubuntu.iso >/dev/null
+run persist x.img ubuntu-persistence.dat 256 UBUNTU /ubuntu.iso >persist.log
+grep -q "^made casper-rw {/ubuntu.iso=/ubuntu-persistence.dat}" persist.log || { cat persist.log; echo "FAIL create"; exit 1; }
+fsck.exfat -n x.img >fsck.log 2>&1 || { cat fsck.log; echo "FAIL exFAT after persistence"; exit 1; }
+rm -rf rec; tsk_recover -a -f exfat x.img rec >/dev/null
+e2fsck -fn rec/ubuntu-persistence.dat >fsck.log 2>&1 || { cat fsck.log; echo "FAIL ext on the drive"; exit 1; }
+[ "$(stat -c %s rec/ubuntu-persistence.dat)" = 268435456 ]
+run persist x.img big.dat 500 MX /ubuntu.iso | grep -q "^refused " || { echo "FAIL too large accepted"; exit 1; }
+fsck.exfat -n x.img >fsck.log 2>&1 || { cat fsck.log; echo "FAIL exFAT after refusal"; exit 1; }
+[ "$(run unpersist x.img ubuntu-persistence.dat)" = "{}" ] || { echo "FAIL delete persistence"; exit 1; }
+echo "ok persistence on a drive"
+rm -f x.img p.dat junk.bin; rm -rf rec
+
 echo "== adding files to an exFAT volume that has data"
 cp "$ROOT/tools/test/exdel.py" .
 head -c 5000000 /dev/urandom > "first image.iso"; head -c 1234567 /dev/urandom > "second (x64).iso"

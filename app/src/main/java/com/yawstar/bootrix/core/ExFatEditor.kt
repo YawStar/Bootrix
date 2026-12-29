@@ -356,9 +356,100 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
      * volume with the files it had before.
      */
     fun add(name: String, src: RandomSource, progress: Progress, onBytes: (Int) -> Unit = {}): AddedFile {
+        var crc = 0L
+        val extents = ArrayList<Extent>()
+        place(name, src.size, false, progress) { runs -> crc = copy(src, runs, extents, progress, onBytes) }
+        return AddedFile(name, src.size, crc, extents)
+    }
+
+    /** The largest file that can be written in one piece. */
+    val largestFreeRun: Long get() {
+        var run = 0L
+        var best = 0L
+        for (c in 2 until count + 2) {
+            run = if (used[c]) 0 else run + 1
+            if (run > best) best = run
+        }
+        return best * clusterBytes
+    }
+
+    /**
+     * Makes a file of [size] bytes in one piece with only [regions] written; the
+     * rest keeps whatever the drive held there. [regions] must be in order, whole
+     * sectors long, and must not overlap.
+     */
+    fun addSparse(name: String, size: Long, regions: List<ExtImage.Region>, progress: Progress,
+                  onBytes: (done: Long, total: Long) -> Unit) {
+        val total = regions.sumOf { it.length }
+        place(name, size, true, progress) { runs ->
+            val start = lba(runs.first().first)
+            val buf = ByteArray(1 shl 20)
+            var fill = 0
+            var from = 0L
+            var done = 0L
+            fun flushBuffer() {
+                if (fill == 0) return
+                progress.checkCancel()
+                dev.write(start + from / 512, buf, 0, fill / 512)
+                done += fill
+                onBytes(done, total)
+                fill = 0
+            }
+            // Neighbouring regions go out together: thousands of small writes are slow on USB.
+            for (r in regions) {
+                if (r.offset != from + fill) {
+                    flushBuffer()
+                    from = r.offset
+                }
+                var at = 0L
+                while (at < r.length) {
+                    val n = minOf(r.length - at, (buf.size - fill).toLong()).toInt()
+                    if (r.data == null) buf.fill(0, fill, fill + n)
+                    else System.arraycopy(r.data, at.toInt(), buf, fill, n)
+                    fill += n
+                    at += n
+                    if (fill == buf.size) {
+                        val next = from + fill
+                        flushBuffer()
+                        from = next
+                    }
+                }
+            }
+            flushBuffer()
+        }
+    }
+
+    private fun copy(src: RandomSource, runs: List<Pair<Int, Int>>, extents: MutableList<Extent>,
+                     progress: Progress, onBytes: (Int) -> Unit): Long {
+        val size = src.size
+        val crc = CRC32()
+        val buf = ByteArray(1 shl 20)
+        var pos = 0L
+        for ((first, length) in runs) {
+            val bytes = minOf(length * clusterBytes, size - pos)
+            extents.add(Extent(lba(first), bytes))
+            var done = 0L
+            while (done < bytes) {
+                progress.checkCancel()
+                val n = minOf(bytes - done, buf.size.toLong()).toInt()
+                src.read(pos, buf, 0, n)
+                crc.update(buf, 0, n)
+                val sectors = (n + 511) / 512
+                buf.fill(0, n, sectors * 512)
+                dev.write(lba(first) + done / 512, buf, 0, sectors)
+                done += n
+                pos += n
+                onBytes(n)
+            }
+        }
+        return crc.value
+    }
+
+    /** Gives a new file its space, lets [write] fill it, and only then names it. */
+    private fun place(name: String, size: Long, oneRun: Boolean, progress: Progress,
+                      write: (List<Pair<Int, Int>>) -> Unit) {
         if (name != safeName(name)) throw BootrixException("The name cannot be used: $name")
         if (exists(name)) throw BootrixException("A file with this name is already on the drive: $name")
-        val size = src.size
         val records = 2 + (name.length + 14) / 15
 
         // Room in the folder first, then room for the data.
@@ -381,37 +472,17 @@ class ExFatEditor(private val dev: BlockDevice, private val part: Partition) {
 
         val runs = runs(taken)
         val contiguous = runs.size <= 1
+        if (oneRun && !contiguous) throw BootrixException("There is no free space in one piece that is large enough for $name")
         val wasDirty = boot.u8(106) and 2 != 0
         var committed = false
         try {
             setDirty(true)
-            val extents = ArrayList<Extent>()
-            val crc = CRC32()
-            val buf = ByteArray(1 shl 20)
-            var pos = 0L
-            for ((first, length) in runs) {
-                val bytes = minOf(length * clusterBytes, size - pos)
-                extents.add(Extent(lba(first), bytes))
-                var done = 0L
-                while (done < bytes) {
-                    progress.checkCancel()
-                    val n = minOf(bytes - done, buf.size.toLong()).toInt()
-                    src.read(pos, buf, 0, n)
-                    crc.update(buf, 0, n)
-                    val sectors = (n + 511) / 512
-                    buf.fill(0, n, sectors * 512)
-                    dev.write(lba(first) + done / 512, buf, 0, sectors)
-                    done += n
-                    pos += n
-                    onBytes(n)
-                }
-            }
+            write(runs)
             dev.flush()
             progress.checkCancel()
             commit(name, size, taken, contiguous, extraDir, slot, records)
             committed = true
             files.add(ExFatEntry(name, size, false))
-            return AddedFile(name, size, crc.value, extents)
         } finally {
             // A drive that was already marked dirty stays that way, so a PC still checks it.
             try {

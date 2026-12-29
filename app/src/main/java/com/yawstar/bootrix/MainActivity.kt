@@ -34,6 +34,11 @@ import android.text.InputFilter
 import android.view.Gravity
 import com.yawstar.bootrix.core.CopyState
 import com.yawstar.bootrix.core.OsName
+import com.yawstar.bootrix.core.ExtImage
+import com.yawstar.bootrix.core.PersistKind
+import com.yawstar.bootrix.core.Persistence
+import com.yawstar.bootrix.core.Progress
+import android.view.WindowManager
 import com.yawstar.bootrix.core.PartitionSpec
 import android.text.InputType
 import android.text.SpannableString
@@ -226,6 +231,8 @@ class MainActivity : Activity() {
     private lateinit var themeTile: LinearLayout
     private lateinit var menuTile: LinearLayout
     private var menuPage: Dialog? = null
+    private lateinit var persistTile: LinearLayout
+    private var persistPage: Dialog? = null
     private lateinit var themeName: TextView
     private var themePage: Dialog? = null
     /** Brings the open theme page up to date with the drive. */
@@ -350,6 +357,7 @@ class MainActivity : Activity() {
         library?.dismiss()
         themePage?.dismiss()
         menuPage?.dismiss()
+        persistPage?.dismiss()
         sheet?.dismiss()
         copyDialog?.dismiss()
         detailsDialog?.dismiss()
@@ -760,6 +768,8 @@ class MainActivity : Activity() {
         ventoyContent.addView(themeTile, spaced(8))
         menuTile = pageTile(R.drawable.ic_settings, R.string.boot_menu, text(getString(R.string.boot_menu_hint), 12f, p.muted)) { openBootMenu() }
         ventoyContent.addView(menuTile, spaced(8))
+        persistTile = pageTile(R.drawable.ic_save, R.string.persistence, text(getString(R.string.persistence_hint), 12f, p.muted)) { openPersistence() }
+        ventoyContent.addView(persistTile, spaced(8))
         imageCard = ChecksumCard(this, p) { applyState() }
         addButton = iconButton(R.string.add_isos, R.drawable.ic_add_circle, p.primary) { pickFiles() }
         ventoyContent.addView(addButton, spaced(8))
@@ -1029,12 +1039,10 @@ class MainActivity : Activity() {
             val row = fileRows[i]
             val active = item === current
             val good = item.state == CopyState.COPIED || item.state == CopyState.ALREADY_THERE
-            // The system's logo if the name tells it, a disc if not; a tick once it is on the drive.
-            val logo = if (good) null else OsName.of(item.name)?.let { OS_LOGOS[it] }
-            row.icon.setImageResource(logo ?: if (good) R.drawable.ic_check_circle else R.drawable.ic_disc)
-            row.icon.imageTintList = if (logo != null) null else ColorStateList.valueOf(
-                if (good) SUCCESS else if (active) p.accent else p.muted
-            )
+            // The system's logo if the name tells it, a disc if not. It stays when the file is done.
+            val logo = OsName.of(item.name)?.let { OS_LOGOS[it] }
+            row.icon.setImageResource(logo ?: R.drawable.ic_disc)
+            row.icon.imageTintList = if (logo != null) null else ColorStateList.valueOf(if (active) p.accent else p.muted)
             row.icon.background = if (logo == null) null else rounded(Color.parseColor("#F1F5F9"), 8)
             val inset = if (logo == null) 0 else dp(3)
             row.icon.setPadding(inset, inset, inset, inset)
@@ -1046,7 +1054,14 @@ class MainActivity : Activity() {
             val checking = item.state == CopyState.VERIFYING
             val canSkipCheck = checking && !item.skip && !FlashState.skipVerify
             row.skip.visibility = if (canSkipCheck) View.VISIBLE else View.GONE
+            // Once the file is on the drive, the cross's place holds a tick.
+            row.cross.setImageResource(if (good) R.drawable.ic_check_circle else R.drawable.ic_close)
+            row.cross.imageTintList = ColorStateList.valueOf(if (good) SUCCESS else p.muted)
+            row.cross.isClickable = !good
+            row.cross.isFocusable = !good
+            row.cross.contentDescription = if (good) line else getString(R.string.skip_file)
             row.cross.visibility = when {
+                good -> View.VISIBLE
                 canSkipCheck -> View.GONE
                 item.pending && !item.skip && !checking -> View.VISIBLE
                 else -> View.INVISIBLE
@@ -1145,6 +1160,7 @@ class MainActivity : Activity() {
             library?.dismiss()
             themePage?.dismiss()
             menuPage?.dismiss()
+            persistPage?.dismiss()
             return closeImageCard()
         }
         // A volume that cannot be read safely is explained instead of offered.
@@ -1153,6 +1169,7 @@ class MainActivity : Activity() {
         libraryTile.visibility = if (readable) View.VISIBLE else View.GONE
         themeTile.visibility = libraryTile.visibility
         menuTile.visibility = libraryTile.visibility
+        persistTile.visibility = libraryTile.visibility
         themeName.text = themeTitle(content.theme)
         themeRefresh?.invoke()
         val device = selectedDevice()!!.deviceName
@@ -1162,6 +1179,7 @@ class MainActivity : Activity() {
             library?.dismiss()
             themePage?.dismiss()
             menuPage?.dismiss()
+            persistPage?.dismiss()
             showImages(null, emptyList())
             return
         }
@@ -1726,6 +1744,303 @@ class MainActivity : Activity() {
         page.show()
     }
 
+    /** What the persistence page shows, read from the drive in one go. */
+    private class PersistFile(val name: String, val size: Long, val label: String?)
+
+    private class PersistState(
+        val pairs: Map<String, String>, val files: List<PersistFile>, val images: List<String>, val largest: Long
+    )
+
+    private fun persistState(volume: ExFatEditor): PersistState {
+        val files = volume.entries.filter { !it.isDir }
+        return PersistState(
+            Persistence.read(volume),
+            files.filter { it.name.endsWith(Persistence.EXTENSION, ignoreCase = true) }.map {
+                // A damaged file is still listed, so that it can be deleted.
+                PersistFile(it.name, it.size, runCatching { Persistence.labelOf(volume, it.name) }.getOrNull())
+            },
+            // Windows has no such thing: Ventoy only offers it for Linux.
+            files.map { it.name }.filter { it.lowercase().endsWith(".iso") && OsName.of(it) != "windows" }.map { "/$it" },
+            volume.largestFreeRun
+        )
+    }
+
+    private fun openPersistence() {
+        val device = selectedDevice() ?: return
+        if (FlashState.running || writing || reconnecting || persistPage?.isShowing == true) return
+        writing = true
+        applyState()
+        Thread {
+            val result = runCatching {
+                synchronized(FlashState.usbLock) {
+                    UsbBlockDevice.open(usb, device).use { persistState(ventoyVolume(it)) }
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                writing = false
+                applyState()
+                result.onSuccess { if (selectedDevice()?.deviceName == device.deviceName) showPersistence(device, it) }
+                    .onFailure { toast(it.message ?: it.javaClass.simpleName) }
+            }
+        }.start()
+    }
+
+    private fun showPersistence(device: UsbDevice, first: PersistState) {
+        var state = first
+        val built = fullPage(R.string.persistence) {
+            if (writing) toast(getString(R.string.theme_writing))
+            !writing
+        }
+        val page = built.dialog
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), dp(16))
+        }
+        val status = text("", 13f, p.accent).apply {
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        val create = iconButton(R.string.persist_create, R.drawable.ic_add_circle, p.primary) {}
+        fun say(message: String) {
+            status.text = message
+            status.visibility = if (message.isEmpty()) View.GONE else View.VISIBLE
+        }
+        lateinit var render: () -> Unit
+
+        /** One change to the drive, after which the page shows what is on it now. */
+        fun job(busy: String, done: String, action: (ExFatEditor, (String) -> Unit) -> Unit) {
+            if (writing || FlashState.running) return
+            writing = true
+            applyState()
+            say(busy)
+            enable(body, false)
+            enable(create, false)
+            page.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            Thread {
+                val result = runCatching {
+                    synchronized(FlashState.usbLock) {
+                        UsbBlockDevice.open(usb, device).use { dev ->
+                            val volume = ventoyVolume(dev)
+                            action(volume) { line -> runOnUiThread { if (!isDestroyed && writing) say(line) } }
+                            dev.flush()
+                            persistState(volume) to
+                                VentoyContent(volume.entries.toList(), volume.freeBytes, volume.totalBytes, theme = themeOf(volume))
+                        }
+                    }
+                }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    writing = false
+                    page.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    result.onSuccess { (read, fresh) ->
+                        ventoyDrives[device.deviceName] = fresh
+                        state = read
+                        say(done)
+                    }.onFailure { say(getString(R.string.persist_failed, it.message ?: it.javaClass.simpleName)) }
+                    enable(body, true)
+                    enable(create, true)
+                    applyState()
+                    if (persistPage === page) render()
+                    showDriveInfo()
+                }
+            }.start()
+        }
+
+        fun pair(image: String, file: String?) = job(
+            getString(R.string.theme_writing),
+            getString(if (file == null) R.string.persist_off_done else R.string.persist_set_done)
+        ) { volume, _ -> Persistence.set(volume, image, file?.let { "/$it" }) }
+
+        fun newFile(image: String?) = askPersistKind(image?.let { Persistence.kindOf(it.drop(1)) }) { kind ->
+            askPersistSize(kind, state) { name, size ->
+                job(getString(R.string.persist_creating, 0), getString(R.string.persist_created, name)) { volume, report ->
+                    val quiet = object : Progress {
+                        override fun update(stage: String, done: Long, total: Long) {}
+                        override fun log(message: String) {}
+                        override fun isCancelled() = false
+                    }
+                    var shown = -1
+                    Persistence.create(volume, name, size, kind, quiet) { done, total ->
+                        val percent = (done * 100 / total.coerceAtLeast(1)).toInt()
+                        if (percent != shown) {
+                            shown = percent
+                            report(getString(R.string.persist_creating, percent))
+                        }
+                    }
+                    if (image != null) Persistence.set(volume, image, "/$name")
+                }
+            }
+        }
+
+        fun choose(image: String) {
+            val files = state.files
+            if (files.isEmpty()) return newFile(image)
+            AlertDialog.Builder(this)
+                .setTitle(R.string.persist_choose)
+                .setItems(files.map {
+                    "/${it.name}\n${formatSize(it.size)}" + if (it.label == null) "" else " · ${it.label}"
+                }.toTypedArray()) { _, which -> pair(image, files[which].name) }
+                .setNeutralButton(R.string.persist_new) { _, _ -> newFile(image) }
+                .setNegativeButton(android.R.string.cancel, null)
+                .showThemed()
+        }
+
+        fun cardBox() = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(p.card, 12)
+            setPadding(dp(14), dp(10), dp(14), dp(12))
+        }
+        fun small(id: Int, color: Int, onClick: () -> Unit) = button(id, color, onClick).apply { textSize = 13f }
+        fun heading(id: Int) = body.addView(
+            text(getString(id), 14f, p.accent).apply { typeface = Typeface.DEFAULT_BOLD }, spaced(18)
+        )
+
+        render = {
+            body.removeAllViews()
+            body.addView(text(getString(R.string.persist_note), 13f, p.muted))
+            if (state.images.isEmpty()) body.addView(text(getString(R.string.persist_no_images), 14f, p.text), spaced(16))
+            state.images.forEach { image ->
+                val backend = state.pairs[image]
+                val box = cardBox()
+                box.addView(text(image.drop(1), 15f, p.text))
+                box.addView(text(
+                    if (backend == null) getString(R.string.off) else getString(R.string.persist_using, backend),
+                    12f, if (backend == null) p.muted else SUCCESS
+                ))
+                if (backend != null) {
+                    val file = state.files.firstOrNull { "/${it.name}" == backend }
+                    val wanted = Persistence.kindOf(image.drop(1))
+                    val warning = when {
+                        file == null && backend.lastIndexOf('/') == 0 -> getString(R.string.persist_missing)
+                        file?.label != null && wanted != null && file.label != wanted.label ->
+                            getString(R.string.persist_mismatch, file.label, wanted.label)
+                        else -> null
+                    }
+                    if (warning != null) box.addView(text(warning, 12f, p.warn))
+                }
+                if (backend == null) box.addView(small(R.string.persist_use, p.button) { choose(image) }, spaced(4))
+                else box.addView(buttonRow(
+                    small(R.string.persist_change, p.button) { choose(image) },
+                    small(R.string.persist_turn_off, p.button) {
+                        AlertDialog.Builder(this)
+                            .setTitle(R.string.persist_turn_off_title)
+                            .setMessage(getString(R.string.persist_turn_off_message, backend))
+                            .setPositiveButton(R.string.persist_turn_off) { _, _ -> pair(image, null) }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .showThemed()
+                    }
+                ), spaced(4))
+                body.addView(box, spaced(8))
+            }
+            if (state.files.isNotEmpty()) heading(R.string.persist_files)
+            state.files.forEach { file ->
+                val row = cardBox().apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                row.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(text(file.name, 15f, p.text))
+                    addView(text(formatSize(file.size) + if (file.label == null) "" else " · ${file.label}", 12f, p.muted))
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(small(R.string.delete, p.button) {
+                    val dialog = AlertDialog.Builder(this)
+                        .setTitle(R.string.delete_title)
+                        .setMessage(getString(R.string.persist_delete_message, file.name))
+                        .setPositiveButton(R.string.delete) { _, _ ->
+                            job(getString(R.string.deleting), getString(R.string.deleted, file.name)) { volume, _ ->
+                                Persistence.delete(volume, file.name)
+                            }
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .showThemed()
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(p.danger)
+                }, LinearLayout.LayoutParams(-2, dp(40)))
+                body.addView(row, spaced(8))
+            }
+        }
+
+        create.setOnClickListener { if (!writing) newFile(null) }
+        built.frame.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        built.frame.addView(status, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(4), dp(16), 0) })
+        built.frame.addView(create, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(16), dp(8), dp(16), dp(16)) })
+        page.setOnDismissListener { if (persistPage === page) persistPage = null }
+        persistPage = page
+        render()
+        page.show()
+    }
+
+    /** "Which Linux is it for?": each family looks for its own kind of file. */
+    private fun askPersistKind(likely: PersistKind?, done: (PersistKind) -> Unit) {
+        val names = listOf(R.string.persist_ubuntu, R.string.persist_kali, R.string.persist_mx, R.string.persist_arch)
+        var picked = likely?.ordinal ?: -1
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.persist_which)
+            .setSingleChoiceItems(names.map { getString(it) }.toTypedArray(), picked) { d, which ->
+                picked = which
+                (d as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+            }
+            .setPositiveButton(R.string.persist_continue) { _, _ -> if (picked >= 0) done(PersistKind.values()[picked]) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .showThemed()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = picked >= 0
+    }
+
+    /** "How big should it be?": the file has to fit in one free stretch of the drive. */
+    private fun askPersistSize(kind: PersistKind, state: PersistState, done: (String, Long) -> Unit) {
+        val gb = 1L shl 30
+        // A little is left for the folder that lists the file.
+        val largest = ((state.largest - (4L shl 20)).coerceAtLeast(0) shr 20) shl 20
+        val most = minOf(largest, ExtImage.MAX_SIZE)
+        if (most < ExtImage.MIN_SIZE) return toast(getString(R.string.copy_no_room))
+        fun shown(bytes: Long) = String.format(Locale.US, "%.1f", Math.floor(bytes * 10.0 / gb) / 10)
+        var suggested = kind.fileName
+        var n = 2
+        while (state.files.any { it.name.equals(suggested + Persistence.EXTENSION, ignoreCase = true) })
+            suggested = "${kind.fileName}-${n++}"
+        val size = field(R.string.persist_size, if (most >= 4 * gb) "4" else if (most >= gb) "1" else shown(most),
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val name = field(R.string.persist_name, suggested, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        val chips = listOf(1, 4, 8, 16).map { n2 ->
+            button(R.string.persist_gb, p.button) { size.setText(n2.toString()) }.apply {
+                text = getString(R.string.persist_gb, n2)
+                enable(this, n2 * gb <= most)
+            }
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.persist_how_big)
+            .setView(ScrollView(this).apply {
+                addView(form(
+                    buttonRow(*chips.toTypedArray()),
+                    text(getString(R.string.persist_size), 12f, p.muted), size,
+                    text(getString(R.string.persist_up_to, shown(most)), 12f, p.muted),
+                    text(getString(R.string.persist_name), 12f, p.muted), name,
+                    text(getString(R.string.persist_size_note), 12f, p.muted)
+                ))
+            })
+            .setPositiveButton(R.string.persist_continue, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .showThemed()
+        // Its own listener: a wrong entry must not close the window.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val gigabytes = size.text.toString().replace(',', '.').toDoubleOrNull()
+            val bytes = gigabytes?.let { ((it * gb).toLong() shr 20) shl 20 } ?: 0
+            var base = name.text.toString().trim()
+            if (base.endsWith(Persistence.EXTENSION, ignoreCase = true)) base = base.dropLast(4)
+            val file = base + Persistence.EXTENSION
+            when {
+                bytes < ExtImage.MIN_SIZE || bytes > most -> toast(getString(R.string.persist_bad_size, shown(most)))
+                base.isEmpty() || ExFatEditor.safeName(file) != file -> toast(getString(R.string.persist_bad_name))
+                state.files.any { it.name.equals(file, ignoreCase = true) } -> toast(getString(R.string.copy_already))
+                else -> {
+                    dialog.dismiss()
+                    done(file, bytes)
+                }
+            }
+        }
+    }
+
     private fun field(hint: Int, value: String, type: Int) = EditText(this).apply {
         setHint(hint)
         setText(value)
@@ -2075,8 +2390,9 @@ class MainActivity : Activity() {
         libraryTile.alpha = 1f
         themeTile.alpha = 1f
         menuTile.alpha = 1f
+        persistTile.alpha = 1f
         if (busy) {
-            listOf<View>(usbBox, modeStep, optionsCard, libraryTile, themeTile, menuTile, addButton, start).forEach { enable(it, false) }
+            listOf<View>(usbBox, modeStep, optionsCard, libraryTile, themeTile, menuTile, persistTile, addButton, start).forEach { enable(it, false) }
             setEnabledDeep(imageCard, true)
         }
         stepHint.text = when {

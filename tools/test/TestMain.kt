@@ -238,6 +238,40 @@ fun main(a: Array<String>) {
             volume.put(a[2], java.io.File(a[3]).readBytes())
             check(volume.read(a[2], 1 shl 26)!!.contentEquals(java.io.File(a[3]).readBytes()))
         }
+        "extimage" -> {
+            // extimage <out file> <size MB> <kind>: a persistence file by itself
+            val kind = PersistKind.valueOf(a[3])
+            val size = a[2].toLong() shl 20
+            java.io.RandomAccessFile(a[1], "rw").use { f ->
+                f.setLength(size)
+                ExtImage.build(size, kind.label, kind.config).forEach { r ->
+                    f.seek(r.offset)
+                    var left = r.length
+                    if (r.data != null) f.write(r.data) else while (left > 0) {
+                        val n = minOf(left, 1L shl 20).toInt()
+                        f.write(ByteArray(n)); left -= n
+                    }
+                }
+            }
+        }
+        "persist" -> {
+            // persist <exFAT image> <file name> <size MB> <kind> <image to pair>
+            val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))
+            val kind = PersistKind.valueOf(a[4])
+            try {
+                Persistence.create(volume, a[2], a[3].toLong() shl 20, kind, Quiet)
+                Persistence.set(volume, a[5], "/" + a[2])
+                println("made ${Persistence.labelOf(volume, a[2])} ${Persistence.read(volume)}")
+            } catch (e: BootrixException) {
+                println("refused ${e.message}")
+            }
+        }
+        "unpersist" -> {
+            // unpersist <exFAT image> <file name>: deletes a persistence file
+            val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))
+            Persistence.delete(volume, a[2])
+            println(Persistence.read(volume))
+        }
         "exlist" -> {
             val volume = ExFatEditor(FileDev(a[1]), Partition(0, java.io.File(a[1]).length() / 512))
             println("label ${volume.label} free ${volume.freeBytes}")
